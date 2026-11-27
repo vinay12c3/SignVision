@@ -166,7 +166,9 @@ export type VideoResult = {
   hand_frames: number;
   text: string;
   timeline: { label: string; display: string; start: number; end: number; confidence?: number }[];
-  clip_top: Guess[];
+  clip_top: Guess[];          // the 3 best guesses for the whole clip, best first
+  confident?: boolean;        // the best guess is sure enough to be typed in the live app
+  background?: number;        // how likely the clip is no sign the model knows (words, sentences)
 };
 
 export function wsUrl(path: string): string {

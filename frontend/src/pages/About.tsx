@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { CaseSensitive, GraduationCap, MessagesSquare, Users, Workflow } from "lucide-react";
-import { Notice, PageHeader, Panel, Stat } from "../components/ui";
+import { CaseSensitive, MessagesSquare, Workflow } from "lucide-react";
+import { Notice, PageHeader, Panel } from "../components/ui";
 import { api, pct, type Kind, type Metrics } from "../lib/api";
 
 const STEPS = [
@@ -9,13 +9,6 @@ const STEPS = [
   { title: "Detect hands", text: "MediaPipe locates 21 three-dimensional landmarks on each hand." },
   { title: "Classify", text: "An MLP reads the hand shape for letters; a bidirectional GRU reads 2 s of motion for words." },
   { title: "Output", text: "Stable predictions are assembled into text that can be saved or spoken." },
-];
-
-const TEAM = [
-  { name: "K. Pujitha", roll: "23481A12A4" },
-  { name: "T. Jaya Sree Fani Priya", roll: "23481A1295" },
-  { name: "K. Vinay Manikanta", roll: "23481A12C3" },
-  { name: "K. Dheeraj", roll: "23481A12A8" },
 ];
 
 const FIGURE_NAMES: Record<string, string> = {
@@ -118,22 +111,6 @@ export default function About() {
       {metrics?.static && <Results kind="static" m={metrics.static} />}
       {metrics?.dynamic && <Results kind="dynamic" m={metrics.dynamic} />}
       {metrics?.sentence && <Results kind="sentence" m={metrics.sentence} />}
-
-      <div className="grid gap-4 md:grid-cols-[1.5fr_1fr]">
-        <Panel title="Team (Batch B12)" icon={Users} accent="teal">
-          <dl className="grid gap-3 sm:grid-cols-2">
-            {TEAM.map((t) => (
-              <Stat key={t.roll} label={t.roll} value={t.name} />
-            ))}
-          </dl>
-        </Panel>
-        <Panel title="Project guide" icon={GraduationCap} accent="amber">
-          <p className="font-semibold">Ms. Sykam Vani, M.Tech. (Ph.D)</p>
-          <p className="mt-0.5 text-[13px] text-fg-2">
-            Assistant Professor, Department of Information Technology, Seshadri Rao Gudlavalleru Engineering College
-          </p>
-        </Panel>
-      </div>
     </div>
   );
 }

@@ -98,11 +98,19 @@ def _top(probs: np.ndarray, labels: list[str], k: int = 3, names: dict | None = 
              "confidence": round(float(probs[i]), 4)} for i in order]
 
 
+def _real_top(probs: np.ndarray, labels: list[str], k: int = 3, names: dict | None = None) -> list[dict]:
+    """Best real signs: background classes ("not a sign", idle) are never offered."""
+    keep = [i for i, l in enumerate(labels) if not C.is_background(l)]
+    return _top(probs[keep], [labels[i] for i in keep], k=k, names=names)
+
+
+def _background(probs: np.ndarray, labels: list[str]) -> float:
+    """How likely the model thinks this is no known sign at all (its background classes)."""
+    return round(float(sum(p for p, l in zip(probs, labels) if C.is_background(l))), 4)
+
+
 def _sentence_top(probs: np.ndarray, tr, k: int = 3) -> list[dict]:
-    """Best real sentences (the "not a sign" class is never offered)."""
-    keep = [i for i, l in enumerate(tr.sentence_labels) if not C.is_background(l)]
-    sub = probs[keep]
-    return _top(sub, [tr.sentence_labels[i] for i in keep], k=k, names=tr.sentence_texts)
+    return _real_top(probs, tr.sentence_labels, k=k, names=tr.sentence_texts)
 
 
 def _travel(clip: np.ndarray) -> float:
@@ -179,7 +187,6 @@ class LiveSession:
         self._last_log = 0.0
         self.segment: list = []        # sentences: (time, raw) since the hands came up
         self.idle_after_still = False
-        self.last_preview = 0.0
 
     def close(self):
         self.tracker.close()
@@ -271,10 +278,11 @@ class LiveSession:
         span = now - self.window[0][0]
         out["progress"] = round(min(1.0, span / C.WORD_WINDOW_SECONDS), 3)
 
-        # Only judge a (nearly) full window in which hands are visible most of the time;
+        # Only judge a full window in which hands are visible most of the time;
         # half-finished signs at the start of a movement are the main source of wrong words.
         hand_frames = sum(1 for _, _, h in self.window if h)
-        if span < 0.7 * C.WORD_WINDOW_SECONDS or hand_frames < 8 or hand_frames < 0.6 * len(self.window):
+        gap = span / max(1, len(self.window) - 1)         # time between frames (larger on a slow laptop)
+        if span + gap < C.WORD_FULL_WINDOW * C.WORD_WINDOW_SECONDS or hand_frames < 8 or hand_frames < 0.6 * len(self.window):
             self.streak_label, self.streak = None, 0
             return
         if now - self.last_word_pred < C.WORD_PREDICT_EVERY:
@@ -284,7 +292,7 @@ class LiveSession:
         clip = np.stack([r for _, r, _ in self.window])
         probs = tr.predict_dynamic(clip)
         top = _top(probs, tr.dynamic_labels)
-        out["top"], out["current"] = top, top[0]
+        out["top"] = top          # "current" is only set when a word is typed, never for a half-done sign
         label, conf = top[0]["label"], top[0]["confidence"]
 
         confident = conf >= C.WORD_MIN_CONFIDENCE and not C.is_background(label)
@@ -298,7 +306,7 @@ class LiveSession:
         if (self.streak >= C.WORD_AGREE and now - self.last_word_time >= C.WORD_COOLDOWN_SECONDS
                 and (label != self.last_typed or self.word_released)):
             self.sentence.add_word(C.display_label(label))
-            out["typed"] = label
+            out["typed"], out["current"] = label, top[0]
             self.last_typed, self.word_released = label, False
             self.last_word_time = now
             self.streak_label, self.streak = None, 0
@@ -330,16 +338,18 @@ class LiveSession:
                 self._finish_sentence(frames, out)
                 return
             if self.idle_after_still:
-                # wait for movement again before starting the next sentence
-                if self._still_since() is not None or len(self.segment) < 3:
-                    self.segment = self.segment[-int(C.SENTENCE_STILL_SECONDS * 15):]
+                # wait until the wrists really move again before starting the next sentence
+                # (not just "no longer exactly still": frame-timing jitter must not count as signing)
+                if not self._moved(now):
+                    # keep only a short tail: enough to notice the next movement, without the resting
+                    # frames becoming the start of the next sentence
+                    self.segment = self.segment[-int(C.SENTENCE_REST_TAIL * 15):]
+                    out["signing"] = 0.0             # resting after a sentence: not signing yet
                     return
+                # moving again: the next sentence starts here, without the frames of the rest before it
+                self.segment = [(t, r) for t, r in self.segment if t >= now - C.SENTENCE_REST_TAIL]
                 self.idle_after_still = False
-            # a live preview of the best guess so far, twice a second
-            if now - self.last_preview > 0.5 and now - self.segment[0][0] >= C.SENTENCE_MIN_SECONDS:
-                self.last_preview = now
-                top = _sentence_top(tr.predict_sentence(np.stack([r for _, r in self.segment])), tr)
-                out["top"], out["current"] = top, None
+            # No guess while signing: a guess from half a sign looked like the answer before the sign was done.
             return
         if not self.segment:
             return
@@ -448,8 +458,10 @@ def predict_video(translator: Translator, path: str, mode: str) -> dict:
         return {"error": "Could not read any frames from this video. Try an MP4 or WEBM file."}
 
     has = np.array([not np.isnan(f[:, 0, 0]).all() for f in frames])
+    # clip_top: the 3 best guesses for the whole clip, best first; "confident" says whether the best
+    # one is sure enough to be typed in the live app (the page still shows it, marked as unsure).
     result = {"duration": duration, "frames": len(frames), "hand_frames": int(has.sum()),
-              "timeline": [], "text": "", "clip_top": []}
+              "timeline": [], "text": "", "clip_top": [], "confident": False, "background": 0.0}
 
     if mode == "letters":
         if translator.static is None:
@@ -457,10 +469,12 @@ def predict_video(translator: Translator, path: str, mode: str) -> dict:
         run_label, run_start, run_len = None, 0.0, 0
         min_len = 7                                       # ~0.5 s of the same letter at 15 fps
         seq = []
+        prob_sum = None                                   # for the whole-clip top 3
         for f, t, h in zip(frames, times, has):
             lab = None
             if h:
                 probs = translator.predict_static(f)
+                prob_sum = probs if prob_sum is None else prob_sum + probs
                 j = int(probs.argmax())
                 if probs[j] >= C.LETTER_MIN_CONFIDENCE:
                     lab = translator.static_labels[j]
@@ -475,6 +489,10 @@ def predict_video(translator: Translator, path: str, mode: str) -> dict:
         result["timeline"] = [{"label": l, "display": C.display_label(l), "start": round(a, 2),
                                "end": round(b, 2)} for l, a, b in seq if not C.is_background(l)]
         result["text"] = "".join(x["display"] for x in result["timeline"])
+        if prob_sum is not None:
+            top = _real_top(prob_sum / has.sum(), translator.static_labels, k=3)
+            result["clip_top"] = top
+            result["confident"] = top[0]["confidence"] >= C.LETTER_MIN_CONFIDENCE
         return result
 
     if mode == "sentences":
@@ -483,9 +501,13 @@ def predict_video(translator: Translator, path: str, mode: str) -> dict:
         if has.sum() < 5:
             return {**result, "error": "No hands were found in this video."}
         first, last = int(np.argmax(has)), len(has) - int(np.argmax(has[::-1]))
-        top = _sentence_top(translator.predict_sentence(np.stack(frames[first:last])), translator, k=5)
+        probs = translator.predict_sentence(np.stack(frames[first:last]))
+        top = _sentence_top(probs, translator, k=3)
         result["clip_top"] = top
-        if top[0]["confidence"] >= C.SENTENCE_MIN_CONFIDENCE:
+        result["background"] = _background(probs, translator.sentence_labels)
+        margin = top[0]["confidence"] - (top[1]["confidence"] if len(top) > 1 else 0.0)
+        result["confident"] = top[0]["confidence"] >= C.SENTENCE_MIN_CONFIDENCE and margin >= C.SENTENCE_MIN_MARGIN
+        if result["background"] < top[0]["confidence"]:   # else: most likely not a sentence the model knows
             result["timeline"] = [{**top[0], "start": round(times[first], 2), "end": round(times[last - 1], 2)}]
             result["text"] = top[0]["display"]
         return result
@@ -493,7 +515,10 @@ def predict_video(translator: Translator, path: str, mode: str) -> dict:
     if translator.dynamic is None:
         return {**result, "error": "The words model is not trained yet."}
     clip = np.stack(frames)
-    result["clip_top"] = _top(translator.predict_dynamic(clip), translator.dynamic_labels, k=5)
+    probs = translator.predict_dynamic(clip)
+    result["clip_top"] = _real_top(probs, translator.dynamic_labels, k=3)
+    result["background"] = _background(probs, translator.dynamic_labels)
+    result["confident"] = bool(result["clip_top"]) and result["clip_top"][0]["confidence"] >= C.WORD_MIN_CONFIDENCE
 
     win = int(C.WORD_WINDOW_SECONDS * 15)
     step = max(1, win // 4)

@@ -57,7 +57,17 @@ export default function Translate() {
     setModelReady(msg.model_ready);
     setTiming(msg.timing);
     setProgress(msg.progress);
-    if (msg.current || !msg.hands.length) {
+    if (msg.mode === "words") {
+      // Words: only a typed word is shown. A guess for a sign still in progress (or cut off by lowering
+      // the hands) clears the panel to "Reading the sign…" instead of showing its numbers.
+      if (msg.current) {
+        setCurrent(msg.current);
+        setTop(msg.top);
+      } else if (msg.top.length || !msg.hands.length) {
+        setCurrent(null);
+        setTop([]);
+      }
+    } else if (msg.current || !msg.hands.length) {
       setCurrent(msg.current);
       setTop(msg.top);
     }

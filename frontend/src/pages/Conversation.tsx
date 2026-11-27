@@ -108,11 +108,12 @@ export default function Conversation() {
     if (msg.mode === "sentences") {
       setSigning(msg.signing ?? 0);
       setFinishing(msg.hands.length ? 0 : msg.progress);
-      if (msg.signing && msg.top.length) setCurrent(msg.top[0].display);
-      else if (!msg.hands.length && !msg.progress) setCurrent(null);
+      // Nothing is shown until the sign is finished; the last result stays until the next sign starts.
+      if (msg.signing) setCurrent(null);
       if (msg.typed && msg.typed_text) {
         const text = msg.typed_text;
         setUnsure([]);
+        setCurrent(text);
         if (autoRef.current) {
           // a recognised sentence goes straight into the chat
           post({ who: "signer", text, signs: [text] });
@@ -282,7 +283,6 @@ export default function Conversation() {
                         </span>
                       )}
                     </p>
-                    {current && <p className="mt-0.5 truncate text-[16px] font-semibold">{current}</p>}
                   </div>
                 ) : current ? (
                   <span key={current} className="pop absolute bottom-3 left-3 rounded-lg bg-black/70 px-3 py-1.5 text-[18px] font-semibold text-white">

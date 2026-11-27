@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { BrowserRouter, NavLink, Route, Routes, useLocation } from "react-router-dom";
-import { BookOpen, Database, FileVideo, History as HistoryIcon, Info, Menu, MessagesSquare, Video, X } from "lucide-react";
+import { BookOpen, Database, FileVideo, History as HistoryIcon, Info, Menu, MessagesSquare, Moon, Sun, Video, X } from "lucide-react";
 import { Logo } from "./components/HandMark";
 import { api, type Status } from "./lib/api";
+import { useTheme } from "./lib/theme";
 import Translate from "./pages/Translate";
 
 const Upload = lazy(() => import("./pages/Upload"));
@@ -59,12 +60,31 @@ function ModelStatus() {
   );
 }
 
+function ThemeToggle({ className = "" }: { className?: string }) {
+  const { theme, toggle } = useTheme();
+  const next = theme === "dark" ? "light" : "dark";
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      aria-label={`Switch to ${next} theme`}
+      title={`Switch to ${next} theme`}
+      className={`grid h-9 w-9 place-items-center rounded-lg text-fg-2 ring-1 ring-border-strong transition-colors hover:bg-surface hover:text-fg ${className}`}
+    >
+      {theme === "dark" ? <Sun size={17} aria-hidden /> : <Moon size={17} aria-hidden />}
+    </button>
+  );
+}
+
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <div className="flex h-full flex-col gap-7 px-3 py-5">
-      <NavLink to="/" onClick={onNavigate} className="px-2" aria-label="SignVision home">
-        <Logo dark />
-      </NavLink>
+      <div className="flex items-center justify-between gap-2 px-2">
+        <NavLink to="/" onClick={onNavigate} aria-label="SignVision home">
+          <Logo />
+        </NavLink>
+        {!onNavigate && <ThemeToggle />}
+      </div>
       <nav aria-label="Main" className="flex flex-col gap-1">
         {NAV.map(({ to, label, icon: Icon }) => (
           <NavLink
@@ -88,13 +108,8 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           </NavLink>
         ))}
       </nav>
-      <div className="mt-auto space-y-3">
+      <div className="mt-auto">
         <ModelStatus />
-        <p className="px-1 text-[12px] leading-relaxed text-fg-3">
-          Batch B12, Dept. of IT
-          <br />
-          Seshadri Rao Gudlavalleru Engineering College
-        </p>
       </div>
     </div>
   );
@@ -112,15 +127,18 @@ function Shell() {
       </aside>
 
       <div className={`sticky top-0 z-30 flex h-14 items-center justify-between px-4 lg:hidden ${sidebarBg}`}>
-        <Logo dark />
-        <button
-          className="grid h-9 w-9 place-items-center rounded-lg text-fg ring-1 ring-border-strong"
+        <Logo />
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          <button
+            className="grid h-9 w-9 place-items-center rounded-lg text-fg ring-1 ring-border-strong"
           aria-label="Open menu"
           aria-expanded={open}
-          onClick={() => setOpen(true)}
-        >
-          <Menu size={18} />
-        </button>
+            onClick={() => setOpen(true)}
+          >
+            <Menu size={18} />
+          </button>
+        </div>
       </div>
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true">

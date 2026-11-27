@@ -65,15 +65,21 @@ WORD_MIN_CONFIDENCE = 0.70
 WORD_PREDICT_EVERY = 0.25      # seconds between word-model predictions
 WORD_COOLDOWN_SECONDS = 1.0    # minimum gap between two typed words
 WORD_AGREE = 3                 # predictions in a row that must agree before a word is typed
+WORD_FULL_WINDOW = 0.95        # only judge once the window holds this much of WORD_WINDOW_SECONDS
+                               # (plus one frame gap, so a slow camera's full window also counts)
 # Sentences: the signer raises the hands, signs the whole sentence, then lowers them.
-SENTENCE_END_PAUSE = 0.7       # hands out of view this long ends the sentence
+SENTENCE_END_PAUSE = 0.9       # hands out of view this long ends the sentence (short tracking gaps don't)
 SENTENCE_MIN_SECONDS = 1.0     # shorter movements are ignored
 SENTENCE_MAX_SECONDS = 12.0
-SENTENCE_MIN_CONFIDENCE = 0.60  # a sentence is only typed when the model is this sure...
-SENTENCE_MIN_MARGIN = 0.25      # ...and clearly ahead of the next best sentence
+# Strict on purpose: the model can only pick from the sentences it knows, so a sign it was never trained on
+# (e.g. "well done") still gets a best guess. Unsure guesses become "Did you mean ...?" buttons and are not spoken.
+SENTENCE_MIN_CONFIDENCE = 0.75  # a sentence is only typed when the model is this sure...
+SENTENCE_MIN_MARGIN = 0.35      # ...and clearly ahead of the next best sentence
 SENTENCE_UNSURE_CONFIDENCE = 0.25  # between this and the minimum: "Did you mean ...?" buttons
 SENTENCE_MIN_TRAVEL = 0.12      # wrists must travel at least this far (fraction of frame) to count as signing
-SENTENCE_STILL_SECONDS = 1.0   # ...or the hands stay still this long (signer keeps them in view)
+SENTENCE_STILL_SECONDS = 1.5   # ...or the hands stay still this long (signer keeps them in view); shorter holds
+                               # inside a sign must not end the sentence early
+SENTENCE_REST_TAIL = 0.5      # seconds of resting frames kept after a sentence (to notice the next movement)
 SENTENCE_STILL_MOVE = 0.025    # wrist movement below this (fraction of the frame height) counts as still
 
 

@@ -10,9 +10,6 @@ time, with optional speech output. It recognises
 
 Everything runs locally on a normal laptop (no GPU, no paid APIs) using only open-source tools.
 
-Main project, Batch B12, Department of IT, Seshadri Rao Gudlavalleru Engineering College (2026–27).
-Guide: Ms. Sykam Vani.
-
 ---
 
 ## 1. Install (Windows, one time)
@@ -45,10 +42,10 @@ Use **Chrome or Edge**, and allow camera access when the browser asks.
 | Page | What it does |
 |---|---|
 | **Translate** | Live webcam translation. Choose *Letters* or *Words*. In letters mode, hold a sign until the ring fills; lower your hands to add a space. Buttons (or Space / Backspace keys) edit the text, *Speak* reads it aloud, *Save* stores it. |
-| **Conversation** | Two people, one laptop. Person A signs a whole sentence (raise hands, sign, lower hands); it appears in the chat and is spoken aloud. Person B taps the mic and speaks; offline Whisper writes it into the chat. *Did you mean…* buttons appear when the app is unsure. |
+| **Conversation** | Two people, one laptop. Person A signs a whole sentence (raise hands, sign, lower hands); nothing is shown while signing, then the sentence appears in the chat and is spoken aloud. Person B taps the mic and speaks; offline Whisper writes it into the chat. *Did you mean…* buttons appear when the app is unsure. |
 | **Invite Person B (rooms)** | On Conversation, press **Invite Person B**. The laptop creates a room and a free, temporary internet link (Cloudflare Quick Tunnel, no account) with a QR code. Person B opens it on their own phone from anywhere: Person A's signed sentences appear there and are read aloud, and Person B replies by speaking or typing. The link only opens that chat; the rest of the app stays private. It ends when SignVision is closed. |
 | **Sign guide** | Video of every sentence and word sign (from the datasets) and photos of every letter, so users can learn them. |
-| **Photo or video** | Upload a photo (read as one letter) or a video (read as letters or words, with a timeline). |
+| **Photo or video** | Upload a photo (read as one letter) or a video (read as a sentence, words or letters). Shows the best match and the top 3 guesses with percentages, or "Not a sign the model knows" when the video is most likely a sign that isn't in the training data. |
 | **Record and train** | Record your own examples of any sign and train the models with one click. |
 | **History** | Saved translations: copy, speak or delete. |
 | **About** | How the system works, model accuracy, comparison tables and all result figures. |
@@ -59,7 +56,7 @@ Both models come **pre-trained**, so the app works straight after setup:
 |---|---|---|
 | Letters and numbers (35 signs) | 42,667 public ISL images | 99.4 % |
 | Words (9 greetings: hello, how are you, alright, good morning/afternoon/evening/night, thank you, pleased) | 190 INCLUDE videos from several signers | 95.4 % ± 3.8 (mean of 6 runs) |
-| Sentences (101 ISL-CSLTR sentences + a "not a sign" class) | 682 videos, ~5 for training per sentence | 46.0 % incl. the "not a sign" class (61.9 % within top 3; best baseline 29.4 %). With the live rules (≥ 60 % sure and 25 points ahead): 25 % of unseen sentences typed correctly, 11 % typed wrong, 64 % left as "Did you mean…?"; random movements typed as a sentence 4 % (34 % before the "not a sign" class). |
+| Sentences (101 ISL-CSLTR sentences + a "not a sign" class) | 682 videos, ~5 for training per sentence | 46.0 % incl. the "not a sign" class (61.9 % within top 3; best baseline 29.4 %). With the earlier live rules (≥ 60 % sure and 25 points ahead): 25 % of unseen sentences typed correctly, 11 % typed wrong, 64 % left as "Did you mean…?"; random movements typed as a sentence 4 % (34 % before the "not a sign" class). The live rules are now stricter (≥ 75 % sure and 35 points ahead), so fewer wrong sentences are typed and spoken and more are left as "Did you mean…?". |
 
 The sentence model is limited by data: the public corpus has only about 7 videos per sentence. Recording each
 sentence 5–10 times on **Record and train → Sentences** (ideally by several team members) and retraining makes it

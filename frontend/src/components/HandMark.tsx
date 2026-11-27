@@ -10,12 +10,12 @@ const PALM: [number, number][] = [
   [70, 64], [75, 54], [78, 47], [80, 40], // little
 ];
 
-export function HandMark({ className = "", dot = "#2DD4BF", bone = "rgba(255,255,255,0.45)" }: { className?: string; dot?: string; bone?: string }) {
+export function HandMark({ className = "", dot = "#2DD4BF", bone = "rgba(255,255,255,0.45)", boneOpacity = 1 }: { className?: string; dot?: string; bone?: string; boneOpacity?: number }) {
   return (
     <svg viewBox="8 14 80 84" className={className} aria-hidden>
       {HAND_CONNECTIONS.map(([a, b]) => (
         <line key={`${a}-${b}`} x1={PALM[a][0]} y1={PALM[a][1]} x2={PALM[b][0]} y2={PALM[b][1]}
-          stroke={bone} strokeWidth={2} strokeLinecap="round" />
+          stroke={bone} strokeOpacity={boneOpacity} strokeWidth={2} strokeLinecap="round" />
       ))}
       {PALM.map(([x, y], i) => (
         <circle key={i} cx={x} cy={y} r={i % 4 === 0 && i > 0 ? 3.4 : 2.6} fill={dot} />
@@ -24,13 +24,13 @@ export function HandMark({ className = "", dot = "#2DD4BF", bone = "rgba(255,255
   );
 }
 
-export function Logo({ dark = false }: { dark?: boolean }) {
+export function Logo() {
   return (
     <span className="inline-flex items-center gap-2.5">
-      <span className="grid h-8 w-8 place-items-center rounded-lg bg-primary">
-        <HandMark className="h-6 w-6" dot="#042f2b" bone="rgba(4,47,43,0.55)" />
+      <span className="grid h-8 w-8 place-items-center rounded-lg bg-primary text-on-primary">
+        <HandMark className="h-6 w-6" dot="currentColor" bone="currentColor" boneOpacity={0.55} />
       </span>
-      <span className={`text-[16px] font-bold tracking-[-0.01em] text-fg`}>SignVision</span>
+      <span className="text-[16px] font-bold tracking-[-0.01em] text-fg">SignVision</span>
     </span>
   );
 }

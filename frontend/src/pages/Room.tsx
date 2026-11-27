@@ -58,7 +58,7 @@ export default function Room() {
     return (
       <div className="grid min-h-[100dvh] place-items-center bg-canvas p-6">
         <div className="page-enter w-full max-w-sm text-center">
-          <div className="mb-6 flex justify-center"><Logo dark /></div>
+          <div className="mb-6 flex justify-center"><Logo /></div>
           <MessagesSquare size={40} className="float mx-auto mb-4 text-primary" aria-hidden />
           <h1 className="text-[22px] font-semibold">You're invited to a conversation</h1>
           <p className="mt-2 text-[14px] text-fg-2">
@@ -77,7 +77,7 @@ export default function Room() {
   return (
     <div className="flex h-[100dvh] flex-col bg-canvas">
       <header className="flex items-center justify-between gap-3 border-b border-border bg-sidebar px-4 py-3">
-        <Logo dark />
+        <Logo />
         <div className="flex items-center gap-3">
           <span className="flex items-center gap-1.5 text-[12px] text-fg-2">
             <span className={`h-2 w-2 rounded-full ${room.connected ? (room.presence.host ? "ping bg-success" : "bg-warning") : "bg-danger"}`} aria-hidden />
