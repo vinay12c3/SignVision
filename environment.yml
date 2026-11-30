@@ -23,3 +23,4 @@ dependencies:
       - sqlalchemy==2.1.8
       - pyarrow==26.0.1            # reads the public dataset download (parquet)
       - faster-whisper==1.2.1      # offline speech-to-text for Conversation (Whisper, MIT licence)
+      - av==15.1.0                 # reads the mic audio; PyAV 16+ breaks faster-whisper 1.2.1 (metadata_errors)
