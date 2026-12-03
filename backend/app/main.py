@@ -295,15 +295,25 @@ MAX_UPLOAD_FILES = 20
 MAX_UPLOAD_MB = 200
 
 
+def _trusted_hosts() -> set[str]:
+    """Names this app is really reached by: this computer, its Wi-Fi address, and the active share link."""
+    hosts = {"localhost", "127.0.0.1", "::1"}
+    if lan := _lan_address():
+        hosts.add(lan)
+    if tunnel.url:
+        hosts.add(urlparse(tunnel.url).hostname or "")
+    return hosts
+
+
 def same_origin_only(request: Request) -> None:
     """Refuse writes started by another website open in the same browser (they could fill the training
-    data with junk). Browsers always send Origin on cross-site POSTs; the app's own pages match Host."""
+    data with junk). Both the address the request was sent to (Host) and the page it came from (Origin)
+    must be one of this app's own addresses, so a site that points its own domain name at this computer
+    (DNS rebinding) is refused as well."""
+    trusted = _trusted_hosts()
+    host = urlparse(f"//{request.headers.get('host', '')}").hostname
     origin = request.headers.get("origin")
-    if not origin:
-        return
-    url = urlparse(origin)
-    # the dev server on this computer (npm run dev) proxies with its own address, so local origins are fine too
-    if url.netloc != request.headers.get("host") and url.hostname not in ("localhost", "127.0.0.1", "::1"):
+    if host not in trusted or (origin and urlparse(origin).hostname not in trusted):
         raise HTTPException(403, "Requests from other websites are not allowed.")
 
 
