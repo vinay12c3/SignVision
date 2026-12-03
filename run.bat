@@ -4,12 +4,12 @@ rem The first run takes 5-15 minutes (about 1.5 GB). Later runs start in seconds
 setlocal
 cd /d "%~dp0"
 call tools\find_conda.bat
-if not defined CONDA_RUN if /i not "%CONDA_DEFAULT_ENV%"=="signvision" goto :noconda
+if not defined SV_CONDA if /i not "%CONDA_DEFAULT_ENV%"=="signvision" goto :noconda
 
 rem 1. Python environment: install or update only when environment.yml changed since the last install.
 fc /b environment.yml .installed-environment.yml >nul 2>nul
 if not errorlevel 1 goto :env_ready
-if not defined CONDA_RUN (
+if not defined SV_CONDA (
   echo [!] Could not find the conda program to update the Python libraries.
   echo     Using the active "signvision" environment as it is.
   goto :env_ready
@@ -17,13 +17,13 @@ if not defined CONDA_RUN (
 echo.
 echo === Installing Python libraries. The first time takes 5-15 minutes ===
 if /i "%CONDA_DEFAULT_ENV%"=="signvision" goto :env_update
-call %CONDA_RUN% env list | findstr /b /c:"signvision " >nul
+call %SV_CONDA% env list | findstr /b /c:"signvision " >nul
 if not errorlevel 1 goto :env_update
-call %CONDA_RUN% env create -f environment.yml
+call %SV_CONDA% env create -f environment.yml
 if errorlevel 1 goto :fail
 goto :env_installed
 :env_update
-call %CONDA_RUN% env update -n signvision -f environment.yml --prune
+call %SV_CONDA% env update -n signvision -f environment.yml --prune
 if errorlevel 1 goto :fail
 :env_installed
 copy /y environment.yml .installed-environment.yml >nul
@@ -33,8 +33,8 @@ if errorlevel 1 goto :noenv
 
 where npm >nul 2>nul
 if not errorlevel 1 goto :node_ready
-if not defined CONDA_RUN goto :nonode
-call %CONDA_RUN% install -y -n signvision -c conda-forge nodejs=20
+if not defined SV_CONDA goto :nonode
+call %SV_CONDA% install -y -n signvision -c conda-forge nodejs=20
 if errorlevel 1 goto :fail
 call tools\activate_env.bat
 :node_ready
