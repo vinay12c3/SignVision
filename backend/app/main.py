@@ -11,10 +11,11 @@ import tempfile
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlparse
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -290,20 +291,47 @@ def recording_delete_last(kind: str, label: str):
     return {"deleted": D.delete_last_recording(kind, label), "recorded": D.recording_counts(kind)}
 
 
+MAX_UPLOAD_FILES = 20
+MAX_UPLOAD_MB = 200
+
+
+def same_origin_only(request: Request) -> None:
+    """Refuse writes started by another website open in the same browser (they could fill the training
+    data with junk). Browsers always send Origin on cross-site POSTs; the app's own pages match Host."""
+    origin = request.headers.get("origin")
+    if not origin:
+        return
+    url = urlparse(origin)
+    # the dev server on this computer (npm run dev) proxies with its own address, so local origins are fine too
+    if url.netloc != request.headers.get("host") and url.hostname not in ("localhost", "127.0.0.1", "::1"):
+        raise HTTPException(403, "Requests from other websites are not allowed.")
+
+
 @app.post("/api/recordings/{kind}/upload")
-async def recording_upload(kind: str, files: list[UploadFile] = File(...), label: str = Form(...),
-                           who: str = Form("")):
+async def recording_upload(request: Request, kind: str, files: list[UploadFile] = File(...),
+                           label: str = Form(...), who: str = Form("")):
     """Videos of one sign -> training samples (each video plus a few varied copies of it)."""
+    same_origin_only(request)
     if kind not in C.KINDS:
         raise HTTPException(404)
     if not label.strip():
         raise HTTPException(400, "Choose the sign these videos show first.")
+    if len(files) > MAX_UPLOAD_FILES:
+        raise HTTPException(400, f"Upload at most {MAX_UPLOAD_FILES} videos at a time.")
     results = []
     for f in files:
         fd, path = tempfile.mkstemp(suffix=Path(f.filename or "clip.mp4").suffix or ".mp4")
         try:
+            size = 0
             with os.fdopen(fd, "wb") as fh:
-                fh.write(await f.read())
+                while chunk := await f.read(1 << 20):
+                    size += len(chunk)
+                    if size > MAX_UPLOAD_MB << 20:
+                        break
+                    fh.write(chunk)
+            if size > MAX_UPLOAD_MB << 20:
+                results.append({"file": f.filename or "video", "error": f"Larger than {MAX_UPLOAD_MB} MB."})
+                continue
             results.append(await run_in_threadpool(uploads.add_video, kind, label, path, f.filename or "video", who))
         finally:
             try:
@@ -336,7 +364,8 @@ def train_check(kind: str):
 
 
 @app.post("/api/train/{kind}")
-def train_start(kind: str):
+def train_start(request: Request, kind: str):
+    same_origin_only(request)
     if kind not in C.KINDS:
         raise HTTPException(404)
     return trainer.start(kind)

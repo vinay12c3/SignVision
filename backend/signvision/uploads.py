@@ -20,22 +20,31 @@ from .hands import HandTracker, enhance
 
 VIDEOS_DIR = C.OWN_DIR / "videos"
 FPS = 15                                   # the live app also analyses ~15 frames per second
+MAX_SECONDS = 15                           # one sign per video; longer videos are cut here
+MAX_WIDTH = 640                            # the live camera sends frames at most this wide
 # speed, zoom, x shift, y shift (fractions of the frame), brightness
 VARIANTS = [(1.0, 1.0, 0.0, 0.0, 1.0), (0.85, 1.06, 0.03, -0.02, 0.9), (1.15, 0.94, -0.03, 0.02, 1.1),
             (0.95, 1.1, -0.02, -0.03, 1.05), (1.08, 0.9, 0.02, 0.03, 0.95)]
 
 
 def read_frames(path: str | Path) -> tuple[list[np.ndarray], float]:
+    """The first MAX_SECONDS of the video at up to 30 fps, at most MAX_WIDTH wide (bounded memory)."""
     cap = cv2.VideoCapture(str(path))
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-    frames = []
-    while True:
+    fps = float(np.clip(cap.get(cv2.CAP_PROP_FPS) or 30.0, 5.0, 120.0))   # broken headers can't blow this up
+    stride = max(1, int(round(fps / 30)))
+    frames, i = [], 0
+    while i < MAX_SECONDS * fps:
         ok, bgr = cap.read()
         if not ok:
             break
-        frames.append(bgr)
+        if i % stride == 0:
+            h, w = bgr.shape[:2]
+            if w > MAX_WIDTH:
+                bgr = cv2.resize(bgr, (MAX_WIDTH, max(1, round(h * MAX_WIDTH / w))), interpolation=cv2.INTER_AREA)
+            frames.append(bgr)
+        i += 1
     cap.release()
-    return frames, fps
+    return frames, fps / stride
 
 
 def _variant(frames: list[np.ndarray], fps: float, speed: float, zoom: float, dx: float, dy: float,
