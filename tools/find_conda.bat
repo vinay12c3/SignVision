@@ -2,6 +2,9 @@
 rem Finds conda wherever it is installed (double-click, cmd, or a PowerShell where conda works).
 rem Sets CONDA_RUN (the conda command to call), CONDA_ROOT, and CONDA_BAT=1 when "conda activate" works.
 rem Leaves CONDA_RUN empty if conda can't be found.
+rem Windows's own tools (where, findstr, fc, timeout) live in System32; some PATHs lose it.
+if not defined SystemRoot set "SystemRoot=C:\Windows"
+set "PATH=%SystemRoot%\System32;%SystemRoot%;%SystemRoot%\System32\Wbem;%PATH%"
 set "CONDA_RUN="
 set "CONDA_BAT="
 set "CONDA_ROOT="

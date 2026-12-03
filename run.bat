@@ -16,13 +16,16 @@ if not defined CONDA_RUN (
 )
 echo.
 echo === Installing Python libraries. The first time takes 5-15 minutes ===
+if /i "%CONDA_DEFAULT_ENV%"=="signvision" goto :env_update
 call %CONDA_RUN% env list | findstr /b /c:"signvision " >nul
-if errorlevel 1 (
-  call %CONDA_RUN% env create -f environment.yml
-) else (
-  call %CONDA_RUN% env update -n signvision -f environment.yml --prune
-)
+if not errorlevel 1 goto :env_update
+call %CONDA_RUN% env create -f environment.yml
 if errorlevel 1 goto :fail
+goto :env_installed
+:env_update
+call %CONDA_RUN% env update -n signvision -f environment.yml --prune
+if errorlevel 1 goto :fail
+:env_installed
 copy /y environment.yml .installed-environment.yml >nul
 :env_ready
 call tools\activate_env.bat
