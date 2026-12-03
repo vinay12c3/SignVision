@@ -442,7 +442,7 @@ export default function Conversation() {
                 <MessagesSquare size={28} className="float mx-auto mb-3 text-primary/70" aria-hidden />
                 Messages from both people appear here.
                 <br />
-                Try signing <b className="text-fg-2">{mode === "sentences" ? "Hi, how are you?" : "hello"}</b>
+                Try signing <b className="text-fg-2">{mode === "sentences" ? "Had your food?" : "hello"}</b>
                 {mode === "words" && <> and then <b className="text-fg-2">how are you</b></>}.
               </li>
             )}

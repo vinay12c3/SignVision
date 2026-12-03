@@ -208,8 +208,20 @@ def group_split(ds: Dataset, test_frac: float = 0.2, seed: int = 42):
 
 
 def oversample_own(ds: Dataset, times: int) -> Dataset:
-    """Repeat the user's own recordings so each counts `times` times (training set only, never test)."""
+    """Repeat the user's own recordings (training set only, never test).
+
+    Each counts at least `times` times, and a sign the user added has its recordings repeated until it
+    has as many samples as a typical sign of the public data; otherwise one or two recordings of a new
+    sign are swamped by the others and the model never becomes sure of it."""
     own = np.where(ds.sources == "own")[0]
-    if times <= 1 or len(own) == 0:
+    if len(own) == 0:
         return ds
-    return ds.subset(np.concatenate([np.arange(len(ds))] + [own] * (times - 1)))
+    public = ds.labels[ds.sources != "own"]
+    typical = int(np.median(np.unique(public, return_counts=True)[1])) if len(public) else 0
+    extra = []
+    for lab in np.unique(ds.labels[own]):
+        idx = own[ds.labels[own] == lab]
+        have = int((ds.labels == lab).sum())                     # public + own samples of this sign
+        reps = max(times, -(-typical // have) if have else 0)    # ceil(typical / have)
+        extra += [idx] * (reps - 1)
+    return ds.subset(np.concatenate([np.arange(len(ds))] + extra)) if extra else ds

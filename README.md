@@ -5,7 +5,7 @@ time, with optional speech output. It recognises
 
 - **letters and numbers** (A–Z, 1–9) held still, one frame at a time, and
 - **words** (hello, thank you, …) from about 2 seconds of hand movement, and
-- **whole sentences** (56 everyday sentences such as "Hi, how are you?", "Can I help you?") signed in
+- **whole sentences** (56 everyday sentences such as "Had your food?", "Bring water for me.") signed in
   one movement, for a two-way **Conversation**: Person A signs, Person B answers by voice (offline speech-to-text).
 
 Everything runs locally on a normal laptop (no GPU, no paid APIs) using only open-source tools.

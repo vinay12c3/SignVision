@@ -49,10 +49,11 @@ def transcode(src: Path, dst: Path, width: int, fps: int, max_seconds: float, cr
         return False
     step = max(1, round(src_fps / fps))
     frames = frames[::step]
+    rate = Fraction(src_fps).limit_denominator(1001) / step     # real speed (25 fps / 2 = 12.5, not 15)
     h0, w0 = frames[0].shape[:2]
     h = int(round(h0 * width / w0 / 2) * 2)
     out = av.open(str(dst), "w", options={"movflags": "+faststart"})
-    st = out.add_stream("libx264", rate=Fraction(fps))
+    st = out.add_stream("libx264", rate=rate)
     st.width, st.height, st.pix_fmt = width, h, "yuv420p"
     st.options = {"crf": str(crf), "preset": "veryslow", "profile": "main"}
     for f in frames:
@@ -67,21 +68,39 @@ def transcode(src: Path, dst: Path, width: int, fps: int, max_seconds: float, cr
     return True
 
 
-def sentence_sources(z: zipfile.ZipFile) -> dict[str, str]:
-    """Sentence folder -> first video inside it."""
-    found: dict[str, str] = {}
-    for n in sorted(z.namelist()):
-        parts = n.split("/")
-        if "Videos_Sentence_Level" in parts and n.lower().endswith(VIDEO_EXT) and len(parts) >= 3:
-            found.setdefault(parts[-2], n)
-    return found
+def sentence_sources(z: zipfile.ZipFile) -> dict[str, list[str]]:
+    """Sentence folder -> its videos, most typical first (closest to the median file size).
+
+    Some takes in the corpus are cut to 1-2 seconds and miss part of the sentence; the median file is a
+    normal, complete take."""
+    found: dict[str, list[zipfile.ZipInfo]] = {}
+    for info in sorted(z.infolist(), key=lambda i: i.filename):
+        parts = info.filename.split("/")
+        if "Videos_Sentence_Level" in parts and info.filename.lower().endswith(VIDEO_EXT) and len(parts) >= 3:
+            found.setdefault(parts[-2], []).append(info)
+    out = {}
+    for folder, infos in found.items():
+        median = sorted(i.file_size for i in infos)[len(infos) // 2]
+        out[folder] = [i.filename for i in sorted(infos, key=lambda i: (abs(i.file_size - median), i.filename))]
+    return out
+
+
+def recognised(translator, clip: Path, label: str) -> bool:
+    """Does the app read this guide clip as its sentence, confidently? (True if no model to ask.)"""
+    if translator is None or translator.sentence is None:
+        return True
+    from signvision.engine import predict_video
+    r = predict_video(translator, str(clip), "sentences")
+    return bool(r.get("clip_top")) and r["clip_top"][0]["label"] == label and bool(r.get("confident"))
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--width", type=int, default=640)
     ap.add_argument("--crf", type=int, default=23, help="H.264 quality: lower is sharper and bigger")
-    ap.add_argument("--force", action="store_true", help="remake clips that already exist")
+    ap.add_argument("--force", action="store_true", help="remake (overwrite) clips that already exist")
+    ap.add_argument("--no-check", action="store_true",
+                    help="don't check that the app recognises each sentence clip (just use the most typical take)")
     ap.add_argument("--fps", type=int, default=15)
     ap.add_argument("--max-seconds", type=float, default=8.0)
     ap.add_argument("--sentences-dir", help="a folder with one sub-folder of videos per sentence "
@@ -91,13 +110,6 @@ def main():
     (OUT / "words").mkdir(parents=True, exist_ok=True)
     manifest = {"sentences": [], "words": []}
     old = json.loads((OUT / "manifest.json").read_text()) if (OUT / "manifest.json").exists() else {}
-    if args.force:
-        for f in (OUT / "sentences").glob("*.*"):
-            if CSLTR_ZIP.exists() or args.sentences_dir:
-                f.unlink()
-        for f in (OUT / "words").glob("*.*"):
-            if INCLUDE_DIR.exists():
-                f.unlink()
 
     dropped = D.dropped_sentences()          # sentences the model can't recognise reliably: no guide clip
 
@@ -106,7 +118,7 @@ def main():
         if label in dropped:
             return
         dst = OUT / "sentences" / f"{label}.mp4"
-        if not dst.exists() and not transcode(get_video(), dst, args.width, args.fps, args.max_seconds, args.crf):
+        if (args.force or not dst.exists()) and not transcode(get_video(), dst, args.width, args.fps, args.max_seconds, args.crf):
             print("  skipped (unreadable):", folder)
             return
         manifest["sentences"].append({"label": label, "text": text_for(folder),
@@ -121,20 +133,38 @@ def main():
                 add_sentence(folder.name, lambda v=vids[0]: v)
     elif CSLTR_ZIP.exists() and zipfile.is_zipfile(CSLTR_ZIP):
         with zipfile.ZipFile(CSLTR_ZIP) as z, tempfile.TemporaryDirectory() as tmp:
-            for folder, member in sentence_sources(z).items():
+            translator = None
+            if not args.no_check:
+                from signvision.engine import Translator
+                translator = Translator()
+            for folder, members in sentence_sources(z).items():
                 label = label_for(folder)
                 if label in dropped:
                     continue
                 dst = OUT / "sentences" / f"{label}.mp4"
-                if not dst.exists():
-                    src = Path(tmp) / Path(member).name
-                    with z.open(member) as fi, open(src, "wb") as fo:
-                        shutil.copyfileobj(fi, fo)
-                    ok = transcode(src, dst, args.width, args.fps, args.max_seconds, args.crf)
-                    src.unlink()
-                    if not ok:
-                        print("  skipped (unreadable):", folder)
-                        continue
+                if args.force or not dst.exists():
+                    # the guide shows a typical take that the app itself recognises, so people who
+                    # download it and upload it on the Photo or video page get the right sentence
+                    chosen = None
+                    for member in members:
+                        src = Path(tmp) / Path(member).name
+                        with z.open(member) as fi, open(src, "wb") as fo:
+                            shutil.copyfileobj(fi, fo)
+                        ok = transcode(src, dst, args.width, args.fps, args.max_seconds, args.crf)
+                        src.unlink()
+                        if ok and recognised(translator, dst, label):
+                            chosen = member
+                            break
+                    if chosen is None:           # none recognised confidently: use the most typical take
+                        src = Path(tmp) / Path(members[0]).name
+                        with z.open(members[0]) as fi, open(src, "wb") as fo:
+                            shutil.copyfileobj(fi, fo)
+                        ok = transcode(src, dst, args.width, args.fps, args.max_seconds, args.crf)
+                        src.unlink()
+                        if not ok:
+                            print("  skipped (unreadable):", folder)
+                            continue
+                        print("  note: the app is not sure about any take of", folder)
                 manifest["sentences"].append({"label": label, "text": text_for(folder),
                                               "video": f"/clips/sentences/{label}.mp4",
                                               "poster": f"/clips/sentences/{label}.jpg"})
@@ -149,7 +179,7 @@ def main():
             label = D.clean_label(folder.name, "dynamic")
             vids = sorted(p for p in folder.iterdir() if p.suffix.lower() in VIDEO_EXT)
             dst = OUT / "words" / f"{label}.mp4"
-            if vids and (dst.exists() or transcode(vids[0], dst, args.width, args.fps, args.max_seconds, args.crf)):
+            if vids and ((dst.exists() and not args.force) or transcode(vids[0], dst, args.width, args.fps, args.max_seconds, args.crf)):
                 manifest["words"].append({"label": label, "text": C.display_label(label),
                                           "video": f"/clips/words/{label}.mp4",
                                           "poster": f"/clips/words/{label}.jpg"})

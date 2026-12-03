@@ -92,7 +92,8 @@ def main():
     n_own = int((train.sources == "own").sum())
     train = oversample_own(train, C.OWN_RECORDING_WEIGHT)
     if n_own:
-        log(f"your own recordings: {n_own} in training, each counted {C.OWN_RECORDING_WEIGHT} times")
+        log(f"your own recordings: {n_own} in training, counted {int((train.sources == 'own').sum())} times in all "
+            f"(at least {C.OWN_RECORDING_WEIGHT}x; new signs as often as a typical sign)")
 
     lab2id = {l: i for i, l in enumerate(labels)}
     enc = lambda d: np.array([lab2id[l] for l in d.labels], dtype=np.int64)  # noqa: E731
@@ -143,7 +144,8 @@ def main():
     # the same way, on every clip (the reports keep the scores of the tested model).
     final_model = best["model"]
     if not args.no_final and len(test):
-        epochs = max(30, int(np.argmax(best["hist"]["val_acc"])) + 1)
+        # at least 80 epochs: a sign added from a few recordings needs them to become sure (30 left it at ~35 %)
+        epochs = max(80, int(np.argmax(best["hist"]["val_acc"])) + 1)
         log(f"---- final {best_cell.upper()}: training on all {len(ds)} clips for {epochs} epochs ----")
         train = oversample_own(ds, C.OWN_RECORDING_WEIGHT)
         y_tr = enc(train)
