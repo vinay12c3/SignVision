@@ -3,7 +3,7 @@ rem Trains both models from the command line (same as the buttons on the "Record
 setlocal
 cd /d "%~dp0"
 call tools\find_conda.bat
-call conda activate signvision || (echo Run setup.bat first & pause & exit /b 1)
+call tools\activate_env.bat || (echo Run run.bat first & pause & exit /b 1)
 cd backend
 echo === Letters and numbers model ===
 python -m scripts.train_static

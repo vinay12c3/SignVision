@@ -4,7 +4,7 @@ rem Only needed if you want to RE-TRAIN the letters model together with the publ
 setlocal
 cd /d "%~dp0"
 call tools\find_conda.bat
-call conda activate signvision || (echo Run setup.bat first & pause & exit /b 1)
+call tools\activate_env.bat || (echo Run run.bat first & pause & exit /b 1)
 cd backend
 python -m scripts.download_isl_images || goto :fail
 python -m scripts.prepare_images --src data\raw\isl_images --name isl_public --per-class 0 || goto :fail
