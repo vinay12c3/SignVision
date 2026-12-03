@@ -287,8 +287,12 @@ export default function Record() {
                 <Circle size={12} className="fill-current" aria-hidden />
                 {label ? `Record “${display(label)}”` : "Select a sign to record"}
               </Button>
-              <Button onClick={() => fileRef.current?.click()} disabled={!label || uploading}>
-                <Upload size={15} aria-hidden /> {uploading ? "Reading videos…" : "Upload videos"}
+              <Button
+                variant={label ? "primary" : "secondary"}
+                onClick={() => (label ? fileRef.current?.click() : toast.show("First pick the sign in the list on the right, then upload its videos.", "error"))}
+                disabled={uploading}
+              >
+                <Upload size={15} aria-hidden /> {uploading ? "Reading videos…" : label ? `Upload videos of “${display(label)}”` : "Upload videos"}
               </Button>
               <input
                 ref={fileRef}
