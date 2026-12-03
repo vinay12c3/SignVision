@@ -27,3 +27,6 @@ Thumbs.db
 
 # Tunnel program for sharing rooms over the internet (downloaded by setup)
 backend/assets/cloudflared/
+
+# Marker: which environment.yml run.bat last installed
+.installed-environment.yml

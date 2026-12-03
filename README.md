@@ -12,32 +12,29 @@ Everything runs locally on a normal laptop (no GPU, no paid APIs) using only ope
 
 ---
 
-## 1. Install (Windows, one time)
+## 1. Install and run (Windows)
 
 You need **Miniconda** and an internet connection. Nothing else: Python, Node.js and every library are
-installed by the setup script.
+installed by `run.bat` itself.
 
 1. Install Miniconda: <https://docs.conda.io/en/latest/miniconda.html> (Windows 64-bit installer, default options).
 2. Download or clone this project folder, e.g. to `D:\signvision`.
-3. Open **Anaconda Prompt** from the Start menu and run:
+3. Double-click **`run.bat`**, or run it in Anaconda Prompt / PowerShell:
 
    ```bat
-   cd /d D:\signvision
-   setup.bat
+   cd D:\signvision
+   .\run.bat
    ```
 
-   The first run downloads about 1.5 GB and takes 5–15 minutes. You can also just double-click `setup.bat`.
-
-## 2. Run
-
-Double-click **`run.bat`** (or run it in Anaconda Prompt). Your browser opens **<http://localhost:8000>**.
-Keep the black window open while you use the app; close it to stop.
+That is the only command. The first run installs everything (about 1.5 GB, 5–15 minutes); after that it
+starts in seconds, and after a `git pull` it installs only what changed. Your browser opens
+**<http://localhost:8000>**. Keep the black window open while you use the app; close it to stop.
 
 Use **Chrome or Edge**, and allow camera access when the browser asks.
 
 > Linux / macOS / WSL: `./setup.sh` once, then `./run.sh`.
 
-## 3. Using the app
+## 2. Using the app
 
 | Page | What it does |
 |---|---|
@@ -50,7 +47,7 @@ Use **Chrome or Edge**, and allow camera access when the browser asks.
 | **History** | Saved translations: copy, speak or delete. |
 | **About** | How the system works, model accuracy, comparison tables and all result figures. |
 
-Both models come **pre-trained**, so the app works straight after setup:
+Both models come **pre-trained**, so the app works straight after the first run:
 
 | Model | Trained on | Test accuracy |
 |---|---|---|
@@ -65,7 +62,7 @@ much more reliable for your own signing. For a demo, pick the sentences you need
 The public data is already included in the repo as hand landmarks (`backend/data/processed/`, 16 MB), so
 retraining always combines it with your own recordings.
 
-## 4. Training on your own signs (recommended)
+## 3. Training on your own signs (recommended)
 
 Models trained on one dataset often struggle with new people, cameras and rooms. Recording yourselves fixes that
 and gives you original data for the paper.
@@ -98,7 +95,7 @@ Only hand-landmark coordinates are saved (`backend/data/own/`), never video.
   python -m scripts.train_dynamic
   ```
 
-## 5. Command-line reference
+## 4. Command-line reference
 
 Run these inside `backend/` after `conda activate signvision`.
 
@@ -122,7 +119,7 @@ Every training run writes figures and numbers for the paper to `backend/reports/
 `confusion_matrix.png`, `training_curves.png`, `model_comparison.png`, `per_class_f1.png`,
 `dataset_distribution.png`, `classification_report.txt` and `metrics.json`.
 
-## 6. How it works
+## 5. How it works
 
 ```
 Browser (React)                         Backend (FastAPI, Python)
@@ -145,7 +142,7 @@ Browser (React)                         Backend (FastAPI, Python)
 - **Honest evaluation**: train/test splits keep whole recordings (and blocks of consecutive dataset images)
   on one side, so near-duplicate frames never leak into the test set.
 
-## 7. Project structure
+## 6. Project structure
 
 ```
 signvision/
@@ -164,27 +161,28 @@ signvision/
 └── docs/               IEEE paper and project report
 ```
 
-## 8. Troubleshooting
+## 7. Troubleshooting
 
 | Problem | Fix |
 |---|---|
-| `conda` is not recognized | Use **Anaconda Prompt** from the Start menu, not normal Command Prompt. |
+| `conda` is not recognized / "Conda was not found" | Run `run.bat` from **Anaconda Prompt** (or a PowerShell where `conda` works). |
+| `run.bat` is not recognized in PowerShell | Type `.\run.bat` (PowerShell needs the `.\`). |
 | Camera doesn't start | Allow camera in the browser (camera icon in the address bar); close Zoom/Teams/Camera apps; use `http://localhost:8000`, not an IP address. |
 | "Can't reach the SignVision server" | `run.bat` window must stay open. If port 8000 is busy, close the other program or restart the laptop. |
 | Random words typed when nobody signs | Record "No sign (idle)" 15+ times in Words mode, then train the words model. |
 | Letters are typed wrongly | Good light, plain background, hands fully in view; record your own samples and retrain. |
 | Slow (< 8 fps) | Close other heavy apps; plug in the charger (power-saving mode slows the CPU). |
 | `DLL load failed` when the server starts | Install the Microsoft Visual C++ Redistributable (x64): <https://aka.ms/vs/17/release/vc_redist.x64.exe>, then run `run.bat` again. |
-| `setup.bat` fails halfway | Check internet and run it again; it continues where it stopped. |
+| `run.bat` stops halfway | Check internet and run it again; it continues where it stopped. |
 
-## 9. Technology (all open source)
+## 8. Technology (all open source)
 
 Frontend: React 19, TypeScript, Vite, Tailwind CSS, lucide icons, Atkinson Hyperlegible Next font, Web Speech API.
 Backend: Python 3.11, FastAPI, Uvicorn, WebSockets, SQLAlchemy + SQLite.
 ML: MediaPipe Hand Landmarker (Apache-2.0), OpenCV, PyTorch, scikit-learn, NumPy, pandas, Matplotlib, seaborn.
 Speech-to-text: faster-whisper (MIT) with the Whisper base.en model (MIT), running offline on the CPU.
 
-## 10. Data sources and credits
+## 9. Data sources and credits
 
 - ISL alphabet images (35 classes): Kaggle "Indian Sign Language (ISL)" dataset, via the Hugging Face mirror
   `Hemg/Indian_sign_language_dataset`. Cite the original authors in the paper.
