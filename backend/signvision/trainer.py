@@ -35,8 +35,11 @@ def log(msg: str) -> None:
 # ------------------------------------------------------------------ training
 def fit(model: nn.Module, make_batch, n_train: int, x_val: np.ndarray, y_val: np.ndarray,
         epochs: int = 60, batch_size: int = 256, lr: float = 2e-3, patience: int = 12,
-        seed: int = 42):
-    """Train with AdamW + cosine schedule; keep the weights with the best validation accuracy.
+        seed: int = 42, keep_last: bool = False):
+    """Train with AdamW + cosine schedule; keep the weights with the best validation accuracy
+    (keep_last: the weights after the last epoch, for the final fit, which has no held-out clips:
+    there "validation" is the training data, already 100 % after one epoch, and keeping the best
+    would throw away every later epoch).
 
     make_batch(idx, rng) -> (features float32, labels int64) builds an augmented batch.
     """
@@ -90,7 +93,8 @@ def fit(model: nn.Module, make_batch, n_train: int, x_val: np.ndarray, y_val: np
             if bad >= patience:
                 log(f"early stop: no improvement for {patience} epochs")
                 break
-    model.load_state_dict(best_state)
+    if not keep_last:
+        model.load_state_dict(best_state)
     model.eval()
     return hist, best_acc
 

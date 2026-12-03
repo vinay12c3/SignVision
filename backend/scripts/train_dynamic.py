@@ -153,7 +153,8 @@ def main():
                                          dropout=args.dropout)
         kept = [] if args.fresh else warm_start(final_model, C.MODEL_PATHS[kind], labels)
         fit(final_model, make_batch, len(train), feat_fn(plain_clips(ds.raw, seq)), enc(ds), epochs=epochs,
-            batch_size=args.batch, lr=args.warm_lr if kept else args.lr, patience=epochs, seed=args.seed)
+            batch_size=args.batch, lr=args.warm_lr if kept else args.lr, patience=epochs, seed=args.seed,
+            keep_last=True)
 
     sample = x_te[0] if len(x_te) else np.zeros((seq, feat_dim), np.float32)
     lat = latency_ms(final_model, sample, runs=100)
