@@ -6,10 +6,27 @@ import sys
 import threading
 import time
 
-from signvision.config import BACKEND_DIR, REPORTS_DIR
+from signvision.config import BACKEND_DIR, MODEL_PATHS, REPORTS_DIR
 
 SCRIPTS = {"static": ["scripts.train_static"], "dynamic": ["scripts.train_dynamic"],
            "sentence": ["scripts.train_dynamic", "--kind", "sentence"]}
+
+
+def quick_args(kind: str) -> list[str]:
+    """Training from the app only retrains the network the app uses (GRU or LSTM) and skips the
+    comparison models (the other network and the SVM / random forest / ... baselines), which roughly
+    halves the time. Run the script from the command line for the full comparison in the reports."""
+    args = ["--no-baselines"]
+    if kind == "static":
+        return args
+    try:
+        import torch
+        cell = torch.load(MODEL_PATHS[kind], map_location="cpu", weights_only=False)["hparams"].get("cell")
+        if cell in ("gru", "lstm"):
+            args += ["--arch", cell]
+    except Exception:            # no model yet: train both and keep the better one
+        pass
+    return args
 
 
 class TrainingManager:
@@ -30,7 +47,7 @@ class TrainingManager:
             log.parent.mkdir(parents=True, exist_ok=True)
             fh = open(log, "w", encoding="utf-8")
             proc = subprocess.Popen(
-                [sys.executable, "-u", "-m", *SCRIPTS[kind]], cwd=BACKEND_DIR,
+                [sys.executable, "-u", "-m", *SCRIPTS[kind], *quick_args(kind)], cwd=BACKEND_DIR,
                 stdout=fh, stderr=subprocess.STDOUT,
             )
             job = {"kind": kind, "state": "running", "started": time.time(), "returncode": None}
