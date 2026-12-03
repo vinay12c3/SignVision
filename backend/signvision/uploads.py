@@ -9,6 +9,7 @@ its recording, with a poster image), for the Sign guide and to show how the trai
 """
 from __future__ import annotations
 
+import itertools
 import time
 from fractions import Fraction
 from pathlib import Path
@@ -104,26 +105,43 @@ def add_video(kind: str, label: str, path: str | Path, filename: str, who: str =
     if saved is None:
         return {"file": filename, "error": "No hands were found in this video."}
 
-    save_video(frames, fps, VIDEOS_DIR / kind / saved.parent.name / f"{D.recording_id(saved.stem)}.mp4")
+    save_video(frames, fps, VIDEOS_DIR / kind / saved.parent.name / f"{D.recording_id(saved.stem)}.mp4", len(frames))
     return {"file": filename, "label": saved.parent.name, "samples": len(VARIANTS)}
 
 
-def save_video(frames: list[np.ndarray], fps: float, path: Path) -> Path | None:
-    """Small H.264 MP4 (plays in every browser) + a JPEG poster from the middle frame."""
-    if not frames:
+def save_video(frames, fps: float, path: Path, count: int | None = None) -> Path | None:
+    """Small H.264 MP4 (plays in every browser) + a JPEG poster from the middle frame.
+
+    `frames` may be a list or an iterator (then pass `count` for the poster); frames are shrunk and
+    encoded one at a time, so memory stays small however long the video is."""
+    if count is None and isinstance(frames, list):
+        count = len(frames)
+    mid = (count or 0) // 2
+    frames = iter(frames)
+    first = next(frames, None)
+    if first is None:
         return None
     path.parent.mkdir(parents=True, exist_ok=True)
-    h, w = frames[0].shape[:2]
+    h, w = first.shape[:2]
     k = min(1.0, MAX_WIDTH / w)
     w2, h2 = max(2, int(w * k) // 2 * 2), max(2, int(h * k) // 2 * 2)       # H.264 needs even sizes
-    small = [cv2.resize(f, (w2, h2), interpolation=cv2.INTER_AREA) for f in frames]
+
+    def small():
+        for f in itertools.chain([first], frames):          # one frame at a time
+            if f.shape[:2] == (h, w):
+                yield cv2.resize(f, (w2, h2), interpolation=cv2.INTER_AREA)
+
+    poster, n = None, 0
     try:
         import av
         out = av.open(str(path), "w", options={"movflags": "+faststart"})
         st = out.add_stream("libx264", rate=Fraction(fps).limit_denominator(1001))
         st.width, st.height, st.pix_fmt = w2, h2, "yuv420p"
         st.options = {"crf": "26", "preset": "veryfast"}
-        for f in small:
+        for f in small():
+            if n == 0 or n == mid:
+                poster = f
+            n += 1
             for pk in st.encode(av.VideoFrame.from_ndarray(cv2.cvtColor(f, cv2.COLOR_BGR2RGB), format="rgb24")):
                 out.mux(pk)
         for pk in st.encode(None):
@@ -131,10 +149,14 @@ def save_video(frames: list[np.ndarray], fps: float, path: Path) -> Path | None:
         out.close()
     except Exception:                          # no H.264 encoder: OpenCV's (may not play in every browser)
         vw = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w2, h2))
-        for f in small:
+        for f in small():
+            if n == 0 or n == mid:
+                poster = f
+            n += 1
             vw.write(f)
         vw.release()
-    cv2.imwrite(str(path.with_suffix(".jpg")), small[len(small) // 2], [cv2.IMWRITE_JPEG_QUALITY, 80])
+    if poster is not None:
+        cv2.imwrite(str(path.with_suffix(".jpg")), poster, [cv2.IMWRITE_JPEG_QUALITY, 80])
     return path
 
 

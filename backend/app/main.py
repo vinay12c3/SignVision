@@ -367,13 +367,15 @@ _SAFE_NAME = re.compile(r"^[A-Za-z0-9_.~-]+$")
 
 
 @app.get("/api/own-signs")
-def own_signs():
+def own_signs(request: Request):
     """The signs the user recorded or uploaded, each with its newest video (Sign guide -> Your signs)."""
+    same_origin_only(request)          # the videos show people's faces: never to another website
     return {"signs": uploads.own_signs()}
 
 
 @app.get("/api/own-videos/{kind}/{label}/{name}")
-def own_video(kind: str, label: str, name: str):
+def own_video(request: Request, kind: str, label: str, name: str):
+    same_origin_only(request)
     if kind not in C.KINDS or not _SAFE_NAME.match(label) or not _SAFE_NAME.match(name) or name.startswith("."):
         raise HTTPException(404)
     path = (uploads.VIDEOS_DIR / kind / label / name).resolve()
@@ -456,12 +458,17 @@ async def ws_translate(ws: WebSocket):
         session.close()
 
 
+MAX_RECORD_SECONDS = 15.0          # a camera recording is a few seconds; never longer than an upload
+MAX_FRAME_BYTES = 2 << 20          # one camera JPEG (the browser sends ~50-150 KB)
+
+
 def _save_camera_video(kind: str, recording: Path, jpegs: list[bytes], fps: float) -> None:
     """Keep the camera video of a recording next to the uploaded ones (shown in the Sign guide)."""
-    frames = [f for f in (decode_image(j) for j in jpegs) if f is not None]
+    frames = (f for f in (decode_image(j) for j in jpegs) if f is not None)    # decoded one at a time
     try:
         uploads.save_video(frames, min(30.0, max(5.0, fps)),
-                           uploads.VIDEOS_DIR / kind / recording.parent.name / f"{D.recording_id(recording.stem)}.mp4")
+                           uploads.VIDEOS_DIR / kind / recording.parent.name / f"{D.recording_id(recording.stem)}.mp4",
+                           len(jpegs))
     except Exception as e:                    # the recording itself is saved either way
         print("could not save the camera video:", e, flush=True)
 
@@ -485,8 +492,12 @@ async def ws_record(ws: WebSocket):
             if msg.get("text"):
                 cmd = json.loads(msg["text"])
                 if cmd.get("type") == "start" and cmd.get("kind") in C.KINDS and cmd.get("label"):
+                    try:
+                        seconds = min(MAX_RECORD_SECONDS, max(1.0, float(cmd.get("seconds", 3))))
+                    except (TypeError, ValueError):
+                        seconds = 3.0
                     rec = {"kind": cmd["kind"], "label": cmd["label"], "who": cmd.get("who", ""),
-                           "seconds": float(cmd.get("seconds", 3)), "t0": time.monotonic(), "frames": [],
+                           "seconds": seconds, "t0": time.monotonic(), "frames": [],
                            "jpegs": []}                   # the camera video, kept for the Sign guide
                 elif cmd.get("type") == "cancel":
                     rec = None
@@ -502,7 +513,9 @@ async def ws_record(ws: WebSocket):
             if rec:
                 if rec["kind"] != "static" or hands:
                     rec["frames"].append(raw)
-                rec["jpegs"].append(msg["bytes"])
+                # bounded: at most ~30 frames a second of normal-sized camera JPEGs
+                if len(rec["jpegs"]) < rec["seconds"] * 30 + 30 and len(msg["bytes"]) <= MAX_FRAME_BYTES:
+                    rec["jpegs"].append(msg["bytes"])
                 elapsed = now - rec["t0"]
                 reply["elapsed"] = round(elapsed, 2)
                 reply["captured"] = len(rec["frames"])
