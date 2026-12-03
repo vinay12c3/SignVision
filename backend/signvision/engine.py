@@ -332,7 +332,9 @@ class LiveSession:
                 out["signing"] = 0.0
                 return
             if still_since is not None and still_since - self.segment[0][0] >= C.SENTENCE_MIN_SECONDS:
-                frames = [(t, r) for t, r in self.segment if t <= still_since]
+                # The hold is part of the sign (e.g. "Go and sleep" ends with the hands still at the cheek):
+                # classify the movement together with it, the way recordings and training clips include it.
+                frames = list(self.segment)
                 self.segment = [(t, r) for t, r in self.segment if t > still_since]
                 self.idle_after_still = True
                 self._finish_sentence(frames, out)
