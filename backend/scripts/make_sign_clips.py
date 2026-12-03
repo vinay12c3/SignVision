@@ -30,8 +30,12 @@ INCLUDE_DIR = C.DATA_DIR / "raw" / "include" / "extracted" / "Greetings"
 VIDEO_EXT = (".mp4", ".mov", ".avi", ".mkv")
 
 
-def transcode(src: Path, dst: Path, width: int, fps: int, max_seconds: float) -> bool:
-    """Small H.264 MP4 (plays in every browser) + JPEG poster from the middle frame."""
+def transcode(src: Path, dst: Path, width: int, fps: int, max_seconds: float, crf: int = 23) -> bool:
+    """H.264 MP4 (plays in every browser) + JPEG poster from the middle frame.
+
+    Kept sharp enough to be recognised: people download these clips and upload them on the Translate
+    page, and the hand tracker misses small, blurry hands (the app analyses frames up to 640 px wide).
+    """
     cap = cv2.VideoCapture(str(src))
     src_fps = cap.get(cv2.CAP_PROP_FPS) or 30
     frames = []
@@ -50,7 +54,7 @@ def transcode(src: Path, dst: Path, width: int, fps: int, max_seconds: float) ->
     out = av.open(str(dst), "w", options={"movflags": "+faststart"})
     st = out.add_stream("libx264", rate=Fraction(fps))
     st.width, st.height, st.pix_fmt = width, h, "yuv420p"
-    st.options = {"crf": "27", "preset": "veryslow", "profile": "main"}
+    st.options = {"crf": str(crf), "preset": "veryslow", "profile": "main"}
     for f in frames:
         rgb = cv2.cvtColor(cv2.resize(f, (width, h), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
         for pk in st.encode(av.VideoFrame.from_ndarray(rgb, format="rgb24")):
@@ -75,7 +79,9 @@ def sentence_sources(z: zipfile.ZipFile) -> dict[str, str]:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--width", type=int, default=480)
+    ap.add_argument("--width", type=int, default=640)
+    ap.add_argument("--crf", type=int, default=23, help="H.264 quality: lower is sharper and bigger")
+    ap.add_argument("--force", action="store_true", help="remake clips that already exist")
     ap.add_argument("--fps", type=int, default=15)
     ap.add_argument("--max-seconds", type=float, default=8.0)
     ap.add_argument("--sentences-dir", help="a folder with one sub-folder of videos per sentence "
@@ -84,11 +90,23 @@ def main():
     (OUT / "sentences").mkdir(parents=True, exist_ok=True)
     (OUT / "words").mkdir(parents=True, exist_ok=True)
     manifest = {"sentences": [], "words": []}
+    old = json.loads((OUT / "manifest.json").read_text()) if (OUT / "manifest.json").exists() else {}
+    if args.force:
+        for f in (OUT / "sentences").glob("*.*"):
+            if CSLTR_ZIP.exists() or args.sentences_dir:
+                f.unlink()
+        for f in (OUT / "words").glob("*.*"):
+            if INCLUDE_DIR.exists():
+                f.unlink()
+
+    dropped = D.dropped_sentences()          # sentences the model can't recognise reliably: no guide clip
 
     def add_sentence(folder: str, get_video):
         label = label_for(folder)
+        if label in dropped:
+            return
         dst = OUT / "sentences" / f"{label}.mp4"
-        if not dst.exists() and not transcode(get_video(), dst, args.width, args.fps, args.max_seconds):
+        if not dst.exists() and not transcode(get_video(), dst, args.width, args.fps, args.max_seconds, args.crf):
             print("  skipped (unreadable):", folder)
             return
         manifest["sentences"].append({"label": label, "text": text_for(folder),
@@ -105,12 +123,14 @@ def main():
         with zipfile.ZipFile(CSLTR_ZIP) as z, tempfile.TemporaryDirectory() as tmp:
             for folder, member in sentence_sources(z).items():
                 label = label_for(folder)
+                if label in dropped:
+                    continue
                 dst = OUT / "sentences" / f"{label}.mp4"
                 if not dst.exists():
                     src = Path(tmp) / Path(member).name
                     with z.open(member) as fi, open(src, "wb") as fo:
                         shutil.copyfileobj(fi, fo)
-                    ok = transcode(src, dst, args.width, args.fps, args.max_seconds)
+                    ok = transcode(src, dst, args.width, args.fps, args.max_seconds, args.crf)
                     src.unlink()
                     if not ok:
                         print("  skipped (unreadable):", folder)
@@ -121,17 +141,21 @@ def main():
                 print(f"  sentence: {text_for(folder)}")
     else:
         print("ISL-CSLTR not found (or still downloading) at", CSLTR_ZIP)
+        manifest["sentences"] = [x for x in old.get("sentences", [])
+                                 if (OUT / x["video"].removeprefix("/clips/")).exists()]
 
     if INCLUDE_DIR.exists():
         for folder in sorted(p for p in INCLUDE_DIR.iterdir() if p.is_dir()):
             label = D.clean_label(folder.name, "dynamic")
             vids = sorted(p for p in folder.iterdir() if p.suffix.lower() in VIDEO_EXT)
             dst = OUT / "words" / f"{label}.mp4"
-            if vids and (dst.exists() or transcode(vids[0], dst, args.width, args.fps, args.max_seconds)):
+            if vids and (dst.exists() or transcode(vids[0], dst, args.width, args.fps, args.max_seconds, args.crf)):
                 manifest["words"].append({"label": label, "text": C.display_label(label),
                                           "video": f"/clips/words/{label}.mp4",
                                           "poster": f"/clips/words/{label}.jpg"})
                 print(f"  word: {label}")
+    else:                                   # words dataset not here: keep the word clips already made
+        manifest["words"] = [w for w in old.get("words", []) if (OUT / w["video"].removeprefix("/clips/")).exists()]
 
     manifest["sentences"].sort(key=lambda s: s["text"].lower())
     manifest["credits"] = {

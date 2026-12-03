@@ -111,6 +111,13 @@ def processed_counts(kind: str) -> dict[str, int]:
 
 
 # ------------------------------------------------------------------ sentence texts
+def dropped_sentences() -> set[str]:
+    """Public-corpus sentences left out on purpose: the model could not recognise them reliably
+    (data/processed/sentence/dropped.json). People can still record and train them on the Record page."""
+    f = PROCESSED_DIR / "sentence" / "dropped.json"
+    return set(json.loads(f.read_text())) if f.exists() else set()
+
+
 OWN_TEXTS = OWN_DIR / "sentence" / "texts.json"
 
 
@@ -129,7 +136,8 @@ def sentence_texts() -> dict[str, str]:
     """label -> readable sentence, from the public corpus files and the user's own recordings."""
     texts: dict[str, str] = {}
     for f in sorted((PROCESSED_DIR / "sentence").glob("*.json")):
-        texts.update(json.loads(f.read_text()))
+        if f.name != "dropped.json":              # sentences left out on purpose
+            texts.update(json.loads(f.read_text()))
     if OWN_TEXTS.exists():
         texts.update(json.loads(OWN_TEXTS.read_text()))
     return texts

@@ -79,11 +79,13 @@ def main():
     if not src.is_dir():
         raise SystemExit(f"Folder not found: {src}")
     only = {clean_label(x, args.kind) for x in args.only} if args.only else None
+    from signvision.data import dropped_sentences
+    skip = dropped_sentences() if args.kind == "sentence" else set()    # not recognised reliably
     jobs, texts = [], {}
     for f in sorted(src.rglob("*")):
         if f.suffix.lower() in EXTS:
             lab = clean_label(f.parent.name, args.kind)
-            if only is None or lab in only:
+            if (only is None or lab in only) and lab not in skip:
                 jobs.append((lab, str(f)))
                 if args.kind == "sentence":
                     from signvision.sentences import text_for

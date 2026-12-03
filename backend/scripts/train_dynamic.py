@@ -56,6 +56,9 @@ def main():
     ap.add_argument("--fresh", action="store_true",
                     help="train from scratch (default: start from the current model, so known signs are kept)")
     ap.add_argument("--warm-lr", type=float, default=1e-3, help="learning rate when starting from the current model")
+    ap.add_argument("--no-final", action="store_true",
+                    help="save the model trained on the training split only (default: after testing, train it "
+                         "again on every clip, so the app also knows the test videos)")
     args = ap.parse_args()
 
     kind, seq = args.kind, C.seq_len(args.kind)
@@ -135,21 +138,37 @@ def main():
         comparison.update(run_baselines(x_tr_plain, enc(train_full), summary_features(x_te), y_te,
                                         seed=args.seed))
 
+    # The test split above gives honest numbers for the report. With only a few videos per sign,
+    # holding a third of them back also makes the app worse, so the saved model is trained again,
+    # the same way, on every clip (the reports keep the scores of the tested model).
+    final_model = best["model"]
+    if not args.no_final and len(test):
+        epochs = max(30, int(np.argmax(best["hist"]["val_acc"])) + 1)
+        log(f"---- final {best_cell.upper()}: training on all {len(ds)} clips for {epochs} epochs ----")
+        train = oversample_own(ds, C.OWN_RECORDING_WEIGHT)
+        y_tr = enc(train)
+        final_model = SequenceClassifier(feat_dim, len(labels), cell=best_cell, hidden=args.hidden,
+                                         dropout=args.dropout)
+        kept = [] if args.fresh else warm_start(final_model, C.MODEL_PATHS[kind], labels)
+        fit(final_model, make_batch, len(train), feat_fn(plain_clips(ds.raw, seq)), enc(ds), epochs=epochs,
+            batch_size=args.batch, lr=args.warm_lr if kept else args.lr, patience=epochs, seed=args.seed)
+
     sample = x_te[0] if len(x_te) else np.zeros((seq, feat_dim), np.float32)
-    lat = latency_ms(best["model"], sample, runs=100)
+    lat = latency_ms(final_model, sample, runs=100)
     meta = {"trained_at": time.strftime("%Y-%m-%d %H:%M"), "test_accuracy": best["scores"]["accuracy"], "test_top3_accuracy": best["scores"]["top3_accuracy"],
             "cell": best_cell, "n_train": len(train), "n_val": len(val), "n_test": len(test),
             "best_val_accuracy": best["val"], "model_latency_ms": lat, "seq_len": seq,
-            "warm_start": best["warm"], "own_recording_weight": C.OWN_RECORDING_WEIGHT}
+            "warm_start": best["warm"], "own_recording_weight": C.OWN_RECORDING_WEIGHT,
+            "trained_on_all_clips": final_model is not best["model"]}
     if kind == "sentence":
         from signvision.data import sentence_texts
         texts = sentence_texts()
         meta["texts"] = {l: ("(not a sign)" if l == NOISE else texts.get(l, l)) for l in labels}
     path = C.MODEL_PATHS[kind]
-    save_checkpoint(path, best["model"], kind, labels, meta)
+    save_checkpoint(path, final_model, kind, labels, meta)
     write_reports(C.REPORTS_DIR / kind, what.capitalize(), labels, y_te, best["pred"], best["hist"],
                   comparison, counts_by_source(ds.labels, ds.sources),
-                  {"meta": meta, "params": sum(p.numel() for p in best["model"].parameters())},
+                  {"meta": meta, "params": sum(p.numel() for p in final_model.parameters())},
                   names=[meta["texts"][l] for l in labels] if kind == "sentence" else None)
     log(f"saved model to {path}")
     log(f"reports in {C.REPORTS_DIR / kind}  (model latency {lat:.2f} ms per window)")

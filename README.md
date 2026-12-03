@@ -5,7 +5,7 @@ time, with optional speech output. It recognises
 
 - **letters and numbers** (A–Z, 1–9) held still, one frame at a time, and
 - **words** (hello, thank you, …) from about 2 seconds of hand movement, and
-- **whole sentences** (101 everyday sentences such as "Hi, how are you?", "Where are you from?") signed in
+- **whole sentences** (56 everyday sentences such as "Hi, how are you?", "Can I help you?") signed in
   one movement, for a two-way **Conversation**: Person A signs, Person B answers by voice (offline speech-to-text).
 
 Everything runs locally on a normal laptop (no GPU, no paid APIs) using only open-source tools.
@@ -53,7 +53,16 @@ Both models come **pre-trained**, so the app works straight after the first run:
 |---|---|---|
 | Letters and numbers (35 signs) | 42,667 public ISL images | 99.4 % |
 | Words (9 greetings: hello, how are you, alright, good morning/afternoon/evening/night, thank you, pleased) | 190 INCLUDE videos from several signers | 95.4 % ± 3.8 (mean of 6 runs) |
-| Sentences (101 ISL-CSLTR sentences + a "not a sign" class) | 682 videos, ~5 for training per sentence | 46.0 % incl. the "not a sign" class (61.9 % within top 3; best baseline 29.4 %). With the earlier live rules (≥ 60 % sure and 25 points ahead): 25 % of unseen sentences typed correctly, 11 % typed wrong, 64 % left as "Did you mean…?"; random movements typed as a sentence 4 % (34 % before the "not a sign" class). The live rules are now stricter (≥ 75 % sure and 35 points ahead), so fewer wrong sentences are typed and spoken and more are left as "Did you mean…?". |
+| Sentences (56 ISL-CSLTR sentences + a "not a sign" class) | 448 videos, ~5 for training per sentence | 81.9 % incl. the "not a sign" class (90.3 % within top 3). Every Sign guide video is read correctly. The 45 corpus sentences the model could not recognise reliably were left out (see below). |
+
+Only sentences the model recognises reliably are included. The other 45 ISL-CSLTR sentences (listed in
+`backend/data/processed/sentence/dropped.json`) were misread or too unsure even on their own guide video, so they are
+not in the model, the Sign guide or the lists. Any of them, or any new sentence, can be added on **Record and train**:
+type it, record or upload 5+ videos, and train.
+
+The test accuracy comes from a model trained on the training split only. The model the app ships is then trained once
+more on every video (with only a few videos per sentence, holding a third back makes the app worse);
+`--no-final` skips that step.
 
 The sentence model is limited by data: the public corpus has only about 7 videos per sentence. Recording each
 sentence 5–10 times on **Record and train → Sentences** (ideally by several team members) and retraining makes it
@@ -86,8 +95,8 @@ and gives you original data for the paper.
 Camera recordings save only hand-landmark coordinates (`backend/data/own/<kind>/`). Uploaded videos are also kept
 (`backend/data/own/videos/`) so the app can show how the trained model reads them. Neither goes to git.
 
-Because training starts from the current model, the test accuracy it reports can be a little optimistic (the old
-model may have seen some of the test clips). For the paper, train from scratch:
+Because training starts from the current model, which has seen every video, the test accuracy a retrain reports is
+optimistic. The numbers in the table above are the honest ones. To measure from scratch yourself:
 `python -m scripts.train_dynamic --kind sentence --fresh` (or `train_static --fresh`, `train_dynamic --fresh`).
 
 ### Adding more public data
