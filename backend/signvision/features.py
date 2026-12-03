@@ -14,6 +14,8 @@ augmentation later without re-running MediaPipe on the datasets.
 """
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 
 NUM_POINTS = 21
@@ -180,7 +182,8 @@ def augment(raw: np.ndarray, rng: np.random.Generator, mirror_p: float = 0.5,
         flat = out.reshape(n, -1, 3)
         flat[mirror, :, 0] *= -1.0
 
-    with np.errstate(all="ignore"):
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)             # clips with no hand at all: centre 0
         centre = np.nanmean(flat[..., :2], axis=1)                  # (N, 2)
     centre = np.nan_to_num(centre, nan=0.0)
 

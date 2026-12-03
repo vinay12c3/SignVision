@@ -18,6 +18,7 @@ backend/assets/whisper-base.en/
 
 # Training logs (metrics and figures ARE kept for the paper)
 backend/reports/*/train.log
+backend/reports/*/train.json
 
 # OS / editors
 .DS_Store

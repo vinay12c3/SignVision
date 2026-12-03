@@ -1,6 +1,8 @@
 """Run training scripts in the background so they can be started from the web app."""
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 import sys
 import threading
@@ -38,9 +40,26 @@ class TrainingManager:
     def log_path(self, kind: str):
         return REPORTS_DIR / kind / "train.log"
 
+    def _job_file(self, kind: str):
+        # which training process runs, so a restarted server still knows (its own job list starts empty)
+        return REPORTS_DIR / kind / "train.json"
+
+    def _recover(self, kind: str) -> dict | None:
+        """The job of a training started before this server (re)started, read back from train.json."""
+        try:
+            saved = json.loads(self._job_file(kind).read_text())
+        except (OSError, ValueError):
+            return None
+        job = {"kind": kind, "started": saved.get("started"), "returncode": None}
+        if _alive(saved.get("pid")):
+            return {**job, "state": "running"}
+        log = self.log_path(kind)
+        text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+        return {**job, "state": "done" if "saved model to" in text else "failed"}
+
     def start(self, kind: str) -> dict:
         with self._lock:
-            job = self.jobs.get(kind)
+            job = self.jobs.get(kind) or self._recover(kind)
             if job and job["state"] == "running":
                 return job
             log = self.log_path(kind)
@@ -52,6 +71,7 @@ class TrainingManager:
             )
             job = {"kind": kind, "state": "running", "started": time.time(), "returncode": None}
             self.jobs[kind] = job
+            self._job_file(kind).write_text(json.dumps({"pid": proc.pid, "started": job["started"]}))
             threading.Thread(target=self._wait, args=(kind, proc, fh), daemon=True).start()
             return job
 
@@ -64,7 +84,31 @@ class TrainingManager:
             self._on_finished()
 
     def status(self, kind: str) -> dict:
-        job = dict(self.jobs.get(kind) or {"kind": kind, "state": "idle"})
+        job = dict(self.jobs.get(kind) or self._recover(kind) or {"kind": kind, "state": "idle"})
         log = self.log_path(kind)
         job["log"] = log.read_text(encoding="utf-8", errors="replace")[-6000:] if log.exists() else ""
         return job
+
+
+def _alive(pid) -> bool:
+    """Is this training process still running?"""
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+        ctypes.windll.kernel32.CloseHandle(handle)
+        return code.value == 259                                          # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    try:                                   # an exited child that wasn't reaped yet is not running
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().split(")")[-1].split()[0] != "Z"
+    except OSError:
+        return True
