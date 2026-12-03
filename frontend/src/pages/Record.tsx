@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, Circle, Dumbbell, ListChecks, Plus, Undo2, Upload, XCircle } from "lucide-react";
+import { CheckCircle2, Circle, Dumbbell, ListChecks, Plus, Trash2, Undo2, Upload, XCircle } from "lucide-react";
 import { CameraStage } from "../components/CameraStage";
 import { Badge, Button, Notice, PageHeader, Panel, Segmented, useToast } from "../components/ui";
 import { api, kindOf, pct, wsUrl, type Hand, type RecMode, type TrainCheck, type TrainJob, type Vocabulary } from "../lib/api";
@@ -119,6 +119,36 @@ export default function Record() {
     }, 800);
   };
 
+  // Delete a sign's recordings (or all of them). Two clicks instead of a pop-up: the first arms the button.
+  const [armed, setArmed] = useState<string | null>(null);
+  const armTimer = useRef(0);
+  const arm = (key: string) => {
+    setArmed(key);
+    clearTimeout(armTimer.current);
+    armTimer.current = window.setTimeout(() => setArmed(null), 4000);
+  };
+  const removeSigns = async (key: string, labels: string[]) => {
+    if (armed !== key) return arm(key);
+    setArmed(null);
+    try {
+      let rec: Record<string, number> | null = null;
+      let n = 0;
+      for (const l of labels) {
+        const r = await api.deleteSign(kind, l);
+        rec = r.recorded;
+        n += r.deleted;
+      }
+      if (rec) {
+        const next = rec;
+        setVocab((v) => (v ? { ...v, [mode]: { ...v[mode], recorded: next } } : v));
+      }
+      if (labels.includes(label)) setLabel("");
+      toast.show(`Deleted ${n} recording${n === 1 ? "" : "s"}. Press Start training so the model forgets ${labels.length === 1 ? "it" : "them"}.`);
+    } catch (e) {
+      toast.show((e as Error).message, "error");
+    }
+  };
+
   const undo = async () => {
     if (!label) return;
     try {
@@ -222,6 +252,7 @@ export default function Record() {
   };
 
   const totalOwn = Object.values(recorded).reduce((a, b) => a + b, 0);
+  const ownSigns = Object.keys(recorded).filter((l) => recorded[l] > 0 && !l.startsWith("_"));
   const totalPublic = Object.values(publicCounts).reduce((a, b) => a + b, 0);
   const readyToTrain = Object.keys({ ...recorded, ...publicCounts }).length >= 2;
 
@@ -383,6 +414,38 @@ export default function Record() {
                 <dd className="text-[16px] font-semibold">{totalPublic.toLocaleString()}</dd>
               </div>
             </dl>
+            {ownSigns.length > 0 && (
+              <div className="mb-4">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <h3 className="text-[13px] font-semibold">Your recorded {MODE_NAME[mode].toLowerCase()}</h3>
+                  <button
+                    onClick={() => removeSigns("*", ownSigns)}
+                    disabled={job?.state === "running"}
+                    className={`rounded px-2 py-0.5 text-[12px] ${armed === "*" ? "bg-danger text-white" : "text-danger hover:bg-danger/10"} disabled:opacity-40`}
+                  >
+                    {armed === "*" ? "Click again to delete all" : "Delete all"}
+                  </button>
+                </div>
+                <ul className="max-h-48 divide-y divide-border overflow-y-auto rounded-md ring-1 ring-border">
+                  {ownSigns.map((l) => (
+                    <li key={l} className="flex items-center gap-2 px-2.5 py-1.5 text-[13px]">
+                      <span className="min-w-0 flex-1 truncate">{display(l)}</span>
+                      <span className="text-[12px] text-fg-3">{recorded[l]}</span>
+                      <button
+                        onClick={() => removeSigns(l, [l])}
+                        disabled={job?.state === "running"}
+                        aria-label={`Delete all recordings of ${display(l)}`}
+                        title="Delete all recordings and videos of this sign"
+                        className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[12px] ${armed === l ? "bg-danger text-white" : "text-fg-3 hover:bg-danger/10 hover:text-danger"} disabled:opacity-40`}
+                      >
+                        <Trash2 size={13} aria-hidden /> {armed === l ? "Sure?" : ""}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1.5 text-[12px] text-fg-3">After deleting, press Start training so the model forgets them.</p>
+              </div>
+            )}
             <Button variant="primary" className="w-full" onClick={train} disabled={!readyToTrain || job?.state === "running"}>
               <Dumbbell size={15} aria-hidden />
               {job?.state === "running" ? "Training…" : "Start training"}
