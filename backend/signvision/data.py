@@ -101,6 +101,26 @@ def delete_last_recording(kind: str, label: str) -> bool:
     return True
 
 
+def delete_sign(kind: str, label: str) -> int:
+    """Deletes every recording and video of one of the user's signs (Sign guide -> Your signs -> Delete).
+    The next training leaves the sign out (unless the public data has it). Returns how many were deleted."""
+    import shutil
+    label = clean_label(label, kind)
+    if not label or label in (".", ".."):
+        return 0
+    n = len({recording_id(f.stem) for f in (OWN_DIR / kind / label).glob("*.npy")})
+    for base in (OWN_DIR / kind, OWN_DIR / "videos" / kind):
+        folder = base / label
+        # only ever a folder directly inside this sign type's folder
+        if folder.is_dir() and folder.resolve().parent == base.resolve():
+            shutil.rmtree(folder)
+    if kind == "sentence" and OWN_TEXTS.exists():
+        texts = json.loads(OWN_TEXTS.read_text())
+        if texts.pop(label, None) is not None:
+            OWN_TEXTS.write_text(json.dumps(texts, indent=1))
+    return n
+
+
 def processed_counts(kind: str) -> dict[str, int]:
     counts: dict[str, int] = {}
     for f in sorted((PROCESSED_DIR / kind).glob("*.npz")):

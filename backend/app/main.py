@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 import time
 from contextlib import asynccontextmanager
@@ -285,10 +286,20 @@ def history_clear():
 
 # ------------------------------------------------------------------ recordings & training
 @app.delete("/api/recordings/{kind}/{label}/last")
-def recording_delete_last(kind: str, label: str):
+def recording_delete_last(request: Request, kind: str, label: str):
+    same_origin_only(request)
     if kind not in C.KINDS:
         raise HTTPException(404)
     return {"deleted": D.delete_last_recording(kind, label), "recorded": D.recording_counts(kind)}
+
+
+@app.delete("/api/recordings/{kind}/{label}")
+def recording_delete_sign(request: Request, kind: str, label: str):
+    """Deletes all recordings and videos of one of the user's signs; the next training leaves it out."""
+    same_origin_only(request)
+    if kind not in C.KINDS:
+        raise HTTPException(404)
+    return {"deleted": D.delete_sign(kind, label), "recorded": D.recording_counts(kind)}
 
 
 MAX_UPLOAD_FILES = 20
@@ -352,6 +363,25 @@ async def recording_upload(request: Request, kind: str, files: list[UploadFile] 
 
 
 MODE_OF_KIND = {"static": "letters", "dynamic": "words", "sentence": "sentences"}
+_SAFE_NAME = re.compile(r"^[A-Za-z0-9_.~-]+$")
+
+
+@app.get("/api/own-signs")
+def own_signs():
+    """The signs the user recorded or uploaded, each with its newest video (Sign guide -> Your signs)."""
+    return {"signs": uploads.own_signs()}
+
+
+@app.get("/api/own-videos/{kind}/{label}/{name}")
+def own_video(kind: str, label: str, name: str):
+    if kind not in C.KINDS or not _SAFE_NAME.match(label) or not _SAFE_NAME.match(name) or name.startswith("."):
+        raise HTTPException(404)
+    path = (uploads.VIDEOS_DIR / kind / label / name).resolve()
+    if not path.is_file() or uploads.VIDEOS_DIR.resolve() not in path.parents:
+        raise HTTPException(404)
+    if path.suffix.lower() not in uploads.VIDEO_EXT | {".jpg"}:
+        raise HTTPException(404)
+    return FileResponse(path)
 
 
 @app.get("/api/train/{kind}/check")
@@ -426,6 +456,16 @@ async def ws_translate(ws: WebSocket):
         session.close()
 
 
+def _save_camera_video(kind: str, recording: Path, jpegs: list[bytes], fps: float) -> None:
+    """Keep the camera video of a recording next to the uploaded ones (shown in the Sign guide)."""
+    frames = [f for f in (decode_image(j) for j in jpegs) if f is not None]
+    try:
+        uploads.save_video(frames, min(30.0, max(5.0, fps)),
+                           uploads.VIDEOS_DIR / kind / recording.parent.name / f"{D.recording_id(recording.stem)}.mp4")
+    except Exception as e:                    # the recording itself is saved either way
+        print("could not save the camera video:", e, flush=True)
+
+
 @app.websocket("/ws/record")
 async def ws_record(ws: WebSocket):
     """Record training samples from the browser camera.
@@ -446,7 +486,8 @@ async def ws_record(ws: WebSocket):
                 cmd = json.loads(msg["text"])
                 if cmd.get("type") == "start" and cmd.get("kind") in C.KINDS and cmd.get("label"):
                     rec = {"kind": cmd["kind"], "label": cmd["label"], "who": cmd.get("who", ""),
-                           "seconds": float(cmd.get("seconds", 3)), "t0": time.monotonic(), "frames": []}
+                           "seconds": float(cmd.get("seconds", 3)), "t0": time.monotonic(), "frames": [],
+                           "jpegs": []}                   # the camera video, kept for the Sign guide
                 elif cmd.get("type") == "cancel":
                     rec = None
                 continue
@@ -461,6 +502,7 @@ async def ws_record(ws: WebSocket):
             if rec:
                 if rec["kind"] != "static" or hands:
                     rec["frames"].append(raw)
+                rec["jpegs"].append(msg["bytes"])
                 elapsed = now - rec["t0"]
                 reply["elapsed"] = round(elapsed, 2)
                 reply["captured"] = len(rec["frames"])
@@ -473,10 +515,14 @@ async def ws_record(ws: WebSocket):
                                            "Step back so both hands are in the frame and try again."}
                     else:
                         clip = np.stack(frames)
+                        jpegs = rec["jpegs"]
                         if rec["kind"] == "sentence":          # keep only the part where the hands are up
                             has = ~np.isnan(clip[:, :, 0, 0]).all(axis=1)
-                            clip = clip[int(np.argmax(has)):len(has) - int(np.argmax(has[::-1]))]
+                            a, b = int(np.argmax(has)), len(has) - int(np.argmax(has[::-1]))
+                            clip, jpegs = clip[a:b], jpegs[a:b]
                         path = D.save_recording(rec["kind"], rec["label"], clip, rec["who"])
+                        await run_in_threadpool(_save_camera_video, rec["kind"], path, jpegs,
+                                                len(rec["jpegs"]) / max(elapsed, 0.1))
                         reply = {"type": "saved", "hands": hands, "label": path.parent.name,
                                  "frames": len(frames), "recorded": D.recording_counts(rec["kind"])}
                     rec = None

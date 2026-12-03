@@ -88,12 +88,14 @@ and gives you original data for the paper.
    light). Upload **5+ videos per sign**, ideally of different people: with only one or two, the model learns
    those videos but not the sign in general.
 4. Press **Start training**. Training takes a few minutes. It starts from the current model, so signs that already
-   work keep working, and your own recordings count three times as much as public samples. The new model is used
-   immediately. When it finishes, the page lists every uploaded video with the model's top 3 guesses, so you can
+   work keep working, and your own recordings count at least three times (a new sign as often as a typical public one). The new model is used
+   immediately. When it finishes, the page lists your newest videos with the model's top 3 guesses, so you can
    see whether your sign was learned. Then try it live on **Translate**.
 
-Camera recordings save only hand-landmark coordinates (`backend/data/own/<kind>/`). Uploaded videos are also kept
-(`backend/data/own/videos/`) so the app can show how the trained model reads them. Neither goes to git.
+Recordings are saved as hand-landmark coordinates (`backend/data/own/<kind>/`) for training. A small video of every
+camera recording and upload is kept too (`backend/data/own/videos/`): the **Sign guide → Your signs** tab shows the
+newest video of each sign you added, and the Record page shows how the trained model reads them. **Delete last**
+removes a recording together with its video. None of this goes to git.
 
 Because training starts from the current model, which has seen every video, the test accuracy a retrain reports is
 optimistic. The numbers in the table above are the honest ones. To measure from scratch yourself:

@@ -258,7 +258,7 @@ export default function Record() {
     <div>
       <PageHeader
         title="Record and train"
-        description="Record examples of each sign with the camera, or upload videos of it, then retrain the model. Camera recordings store only hand points; uploaded videos are kept so you can see how the trained model reads them."
+        description="Record examples of each sign with the camera, or upload videos of it, then retrain the model. A video of every recording and upload is kept on this computer (never on GitHub) and shown in the Sign guide under Your signs."
         actions={
           <Segmented<RecMode>
             label="What to record"

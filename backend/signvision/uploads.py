@@ -1,14 +1,16 @@
-"""Training samples from uploaded videos (Record page -> "Upload videos").
+"""Training samples from uploaded videos (Record page -> "Upload videos"), and the videos of the
+user's own signs shown in the Sign guide.
 
 One video becomes several recordings: the video itself plus a few copies played slightly faster or
 slower, zoomed, shifted and brighter or darker, the way real retakes differ. All copies of one video
 share one recording group, so training never tests the model on a copy of a video it learned from.
-The video file itself is kept in data/own/videos so the app can show how the trained model reads it.
+A playable copy of every uploaded video and camera recording is kept in data/own/videos (named like
+its recording, with a poster image), for the Sign guide and to show how the trained model reads it.
 """
 from __future__ import annotations
 
-import shutil
 import time
+from fractions import Fraction
 from pathlib import Path
 
 import cv2
@@ -22,6 +24,7 @@ VIDEOS_DIR = C.OWN_DIR / "videos"
 FPS = 15                                   # the live app also analyses ~15 frames per second
 MAX_SECONDS = 15                           # one sign per video; longer videos are cut here
 MAX_WIDTH = 640                            # the live camera sends frames at most this wide
+VIDEO_EXT = {".mp4", ".webm", ".mov", ".m4v", ".avi", ".mkv"}
 # speed, zoom, x shift, y shift (fractions of the frame), brightness
 VARIANTS = [(1.0, 1.0, 0.0, 0.0, 1.0), (0.85, 1.06, 0.03, -0.02, 0.9), (1.15, 0.94, -0.03, 0.02, 1.1),
             (0.95, 1.1, -0.02, -0.03, 1.05), (1.08, 0.9, 0.02, 0.03, 0.95)]
@@ -101,16 +104,66 @@ def add_video(kind: str, label: str, path: str | Path, filename: str, who: str =
     if saved is None:
         return {"file": filename, "error": "No hands were found in this video."}
 
-    folder = VIDEOS_DIR / kind / saved.parent.name          # the cleaned label, e.g. s_well_done
-    folder.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(path, folder / f"{saved.name.split(D.COPY_MARK)[0]}{Path(filename).suffix.lower() or '.mp4'}")
+    save_video(frames, fps, VIDEOS_DIR / kind / saved.parent.name / f"{D.recording_id(saved.stem)}.mp4")
     return {"file": filename, "label": saved.parent.name, "samples": len(VARIANTS)}
 
 
+def save_video(frames: list[np.ndarray], fps: float, path: Path) -> Path | None:
+    """Small H.264 MP4 (plays in every browser) + a JPEG poster from the middle frame."""
+    if not frames:
+        return None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    h, w = frames[0].shape[:2]
+    k = min(1.0, MAX_WIDTH / w)
+    w2, h2 = max(2, int(w * k) // 2 * 2), max(2, int(h * k) // 2 * 2)       # H.264 needs even sizes
+    small = [cv2.resize(f, (w2, h2), interpolation=cv2.INTER_AREA) for f in frames]
+    try:
+        import av
+        out = av.open(str(path), "w", options={"movflags": "+faststart"})
+        st = out.add_stream("libx264", rate=Fraction(fps).limit_denominator(1001))
+        st.width, st.height, st.pix_fmt = w2, h2, "yuv420p"
+        st.options = {"crf": "26", "preset": "veryfast"}
+        for f in small:
+            for pk in st.encode(av.VideoFrame.from_ndarray(cv2.cvtColor(f, cv2.COLOR_BGR2RGB), format="rgb24")):
+                out.mux(pk)
+        for pk in st.encode(None):
+            out.mux(pk)
+        out.close()
+    except Exception:                          # no H.264 encoder: OpenCV's (may not play in every browser)
+        vw = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w2, h2))
+        for f in small:
+            vw.write(f)
+        vw.release()
+    cv2.imwrite(str(path.with_suffix(".jpg")), small[len(small) // 2], [cv2.IMWRITE_JPEG_QUALITY, 80])
+    return path
+
+
+def _videos(folder: Path) -> list[Path]:
+    return [f for f in folder.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXT] if folder.is_dir() else []
+
+
 def uploaded_videos(kind: str, limit: int = 12) -> list[tuple[str, Path]]:
-    """(label, video path) of the newest uploaded videos for this model, newest first."""
+    """(label, video path) of the newest videos (uploads and camera recordings) for this model, newest first."""
     root = VIDEOS_DIR / kind
     if not root.exists():
         return []
-    files = [(d.name, f) for d in root.iterdir() if d.is_dir() for f in d.iterdir() if f.is_file()]
+    files = [(d.name, f) for d in root.iterdir() if d.is_dir() for f in _videos(d)]
     return sorted(files, key=lambda x: x[1].name, reverse=True)[:limit]
+
+
+def own_signs() -> list[dict]:
+    """Every sign the user has a video of, with its newest video (for the Sign guide), newest first."""
+    texts = D.sentence_texts()
+    out = []
+    for kind in C.KINDS:
+        root = VIDEOS_DIR / kind
+        for d in sorted(root.iterdir()) if root.exists() else []:
+            vids = sorted(_videos(d), key=lambda f: f.name)
+            if not vids:
+                continue
+            v = vids[-1]
+            out.append({"kind": kind, "label": d.name, "count": len(vids), "newest": v.stem,
+                        "text": texts.get(d.name, d.name) if kind == "sentence" else C.display_label(d.name),
+                        "video": f"/api/own-videos/{kind}/{d.name}/{v.name}",
+                        "poster": f"/api/own-videos/{kind}/{d.name}/{v.stem}.jpg" if v.with_suffix(".jpg").exists() else ""})
+    return sorted(out, key=lambda x: x["newest"], reverse=True)

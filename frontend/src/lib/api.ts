@@ -114,6 +114,12 @@ export const api = {
     }),
   deleteHistory: (id: number) => request<{ deleted: number }>(`/api/history/${id}`, { method: "DELETE" }),
   clearHistory: () => request<{ deleted: number }>("/api/history", { method: "DELETE" }),
+  deleteSign: (kind: Kind, label: string) =>
+    request<{ deleted: number; recorded: Record<string, number> }>(
+      `/api/recordings/${kind}/${encodeURIComponent(label)}`,
+      { method: "DELETE" },
+    ),
+  ownSigns: () => request<{ signs: OwnSign[] }>("/api/own-signs"),
   deleteLastRecording: (kind: Kind, label: string) =>
     request<{ deleted: boolean; recorded: Record<string, number> }>(
       `/api/recordings/${kind}/${encodeURIComponent(label)}/last`,
@@ -198,3 +204,12 @@ export function wsUrl(path: string): string {
 
 export const pct = (x: number | null | undefined, digits = 0) =>
   x == null ? "–" : `${(x * 100).toFixed(digits)}%`;
+
+export type OwnSign = {
+  kind: Kind;
+  label: string;
+  text: string;
+  video: string;
+  poster: string;
+  count: number;
+};
