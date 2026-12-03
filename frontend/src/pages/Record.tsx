@@ -214,12 +214,6 @@ export default function Record() {
   }, [job?.log]);
 
   const train = async () => {
-    // a new sign (not in the public data) needs several recordings, or the model is never sure enough to type it
-    const few = Object.entries(recorded).filter(([l, n]) => n > 0 && n < 5 && !publicCounts[l]);
-    if (few.length) {
-      const list = few.map(([l, n]) => `"${display(l)}": ${n} recording${n > 1 ? "s" : ""}`).join("\n");
-      if (!window.confirm(`These new signs have fewer than 5 recordings:\n${list}\n\nWith so few, the app is rarely sure enough to type them. Record or upload at least 5 of each (different takes) first.\n\nTrain anyway?`)) return;
-    }
     try {
       setJob(await api.startTraining(kind));
     } catch (e) {
