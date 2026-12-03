@@ -361,9 +361,11 @@ class LiveSession:
             self.segment.append((now, raw))              # brief detection gaps stay part of the sentence
             return
         frames = [(t, r) for t, r in self.segment if t <= self.last_hand_time]
+        resting = self.idle_after_still      # hands only rested since the last sentence: nothing new to type
         self.segment = []
         self.idle_after_still = False
-        self._finish_sentence(frames, out)
+        if not resting:
+            self._finish_sentence(frames, out)
 
     def _moved(self, until: float) -> bool:
         """True if the wrists travelled clearly more than 'still' before the given time."""
@@ -398,9 +400,10 @@ class LiveSession:
         if not frames or frames[-1][0] - frames[0][0] < C.SENTENCE_MIN_SECONDS:
             return
         clip = np.stack([r for _, r in frames])
-        if _travel(clip) < C.SENTENCE_MIN_TRAVEL:
-            return                                   # small fidgets, not a sign
+        held = _travel(clip) < C.SENTENCE_MIN_TRAVEL     # hardly moved: a fidget, or a held hand shape
         probs = tr.predict_sentence(clip)
+        if held and float(np.max(probs)) < C.SENTENCE_HELD_CONFIDENCE:
+            return                                   # small fidgets, not a sign
         best = int(np.argmax(probs))
         if C.is_background(tr.sentence_labels[best]):
             return                                   # the model says "not a sign"

@@ -81,6 +81,8 @@ SENTENCE_MAX_SECONDS = 12.0
 SENTENCE_MIN_CONFIDENCE = 0.65  # a sentence is only typed when the model is this sure...
 SENTENCE_MIN_MARGIN = 0.35      # ...and clearly ahead of the next best sentence
 SENTENCE_UNSURE_CONFIDENCE = 0.25  # between this and the minimum: "Did you mean ...?" buttons
+SENTENCE_HELD_CONFIDENCE = 0.9  # a sign that is mostly a held hand shape (e.g. "That's out"): typed with
+                                # little travel only when the model is this sure
 SENTENCE_MIN_TRAVEL = 0.03      # wrists must travel at least this far (fraction of frame) to count as signing.
                                 # Kept tiny: some sentences barely move the wrists (the hand shape carries them),
                                 # and the model's "not a sign" class rejects fidgets better than a travel rule
