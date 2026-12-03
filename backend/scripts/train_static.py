@@ -12,9 +12,9 @@ import time
 import numpy as np
 
 from signvision import config as C
-from signvision.data import group_split, load_dataset
+from signvision.data import group_split, load_dataset, oversample_own
 from signvision.features import STATIC_DIM, augment, static_features
-from signvision.models import StaticMLP, save_checkpoint
+from signvision.models import StaticMLP, save_checkpoint, warm_start
 from signvision.trainer import (counts_by_source, fit, latency_ms, log, predict, run_baselines,
                                 scores, write_reports)
 
@@ -28,6 +28,9 @@ def main():
     ap.add_argument("--no-public", action="store_true", help="ignore prepared public datasets")
     ap.add_argument("--no-baselines", action="store_true", help="skip SVM/RF/k-NN comparison")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--fresh", action="store_true",
+                    help="train from scratch (default: start from the current model, so known signs are kept)")
+    ap.add_argument("--warm-lr", type=float, default=1e-3, help="learning rate when starting from the current model")
     args = ap.parse_args()
 
     ds = load_dataset("static", use_own=not args.no_own, use_public=not args.no_public)
@@ -44,6 +47,10 @@ def main():
     t_idx, v_idx, _ = group_split(train_full, 0.12, args.seed + 1)
     train, val = train_full.subset(t_idx), train_full.subset(v_idx)
     log(f"split: train {len(train)}  validation {len(val)}  test {len(test)}")
+    n_own = int((train.sources == "own").sum())
+    train = oversample_own(train, C.OWN_RECORDING_WEIGHT)
+    if n_own:
+        log(f"your own recordings: {n_own} frames in training, each counted {C.OWN_RECORDING_WEIGHT} times")
 
     lab2id = {l: i for i, l in enumerate(labels)}
     y_tr = np.array([lab2id[l] for l in train.labels], dtype=np.int64)
@@ -55,9 +62,12 @@ def main():
         return static_features(augment(train.raw[idx], rng)), y_tr[idx]
 
     model = StaticMLP(STATIC_DIM, len(labels))
+    kept = [] if args.fresh else warm_start(model, C.STATIC_MODEL, labels)
+    if kept:
+        log(f"starting from the current model: {len(kept)} of {len(labels)} signs already known")
     t0 = time.time()
     hist, best_val = fit(model, make_batch, len(train), x_va, y_va, epochs=args.epochs,
-                         batch_size=args.batch, lr=args.lr, seed=args.seed)
+                         batch_size=args.batch, lr=args.warm_lr if kept else args.lr, seed=args.seed)
     train_s = time.time() - t0
 
     y_pred = predict(model, x_te).argmax(1)
@@ -74,7 +84,8 @@ def main():
     lat = latency_ms(model, x_te[0] if len(x_te) else np.zeros(STATIC_DIM, np.float32))
     meta = {"trained_at": time.strftime("%Y-%m-%d %H:%M"), "test_accuracy": ours["accuracy"],
             "n_train": len(train), "n_val": len(val), "n_test": len(test),
-            "best_val_accuracy": best_val, "model_latency_ms": lat}
+            "best_val_accuracy": best_val, "model_latency_ms": lat,
+            "warm_start": bool(kept), "own_recording_weight": C.OWN_RECORDING_WEIGHT}
     save_checkpoint(C.STATIC_MODEL, model, "static", labels, meta)
     write_reports(C.REPORTS_DIR / "static", "Letters & numbers", labels, y_te, y_pred, hist, comparison,
                   counts_by_source(ds.labels, ds.sources),

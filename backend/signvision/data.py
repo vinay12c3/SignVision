@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 import time
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,6 +26,12 @@ from .config import OWN_DIR, PROCESSED_DIR, store_len
 from .features import resample
 
 _SAFE = re.compile(r"[^A-Za-z0-9_]")
+COPY_MARK = "~"          # "<recording>~<n>.npy": copy n of one uploaded video; all copies are one recording
+
+
+def recording_id(stem: str) -> str:
+    """The recording a saved file belongs to (copies of one uploaded video share it)."""
+    return stem.split(COPY_MARK)[0]
 
 
 def clean_label(label: str, kind: str) -> str:
@@ -57,31 +64,40 @@ class Dataset:
 
 
 # ------------------------------------------------------------------ recordings
-def save_recording(kind: str, label: str, frames: np.ndarray, who: str = "") -> Path:
+def save_recording(kind: str, label: str, frames: np.ndarray, who: str = "", name: str | None = None,
+                   copy: int | None = None) -> Path:
     if kind == "sentence" and not label.startswith("s_"):
         remember_sentence_text(label)
     label = clean_label(label, kind)
     folder = OWN_DIR / kind / label
     folder.mkdir(parents=True, exist_ok=True)
     who = _SAFE.sub("", who)[:20]
-    name = f"{time.strftime('%Y%m%d-%H%M%S')}-{int(time.time() * 1000) % 1000:03d}"
-    path = folder / f"{name}{'-' + who if who else ''}.npy"
+    name = name or f"{time.strftime('%Y%m%d-%H%M%S')}-{int(time.time() * 1000) % 1000:03d}"
+    path = folder / f"{name}{'-' + who if who else ''}{'' if copy is None else f'{COPY_MARK}{copy}'}.npy"
     np.save(path, np.asarray(frames, dtype=np.float32))
     return path
 
 
 def recording_counts(kind: str) -> dict[str, int]:
+    """Recordings per sign (an uploaded video counts once, however many copies were made of it)."""
     root = OWN_DIR / kind
-    return {d.name: len(list(d.glob("*.npy"))) for d in sorted(root.iterdir()) if d.is_dir()} \
-        if root.exists() else {}
+    return {d.name: len({recording_id(f.stem) for f in d.glob("*.npy")}) for d in sorted(root.iterdir())
+            if d.is_dir()} if root.exists() else {}
 
 
 def delete_last_recording(kind: str, label: str) -> bool:
-    folder = OWN_DIR / kind / clean_label(label, kind)
+    """Deletes the newest recording of a sign: all copies of it, and its video if it was uploaded."""
+    label = clean_label(label, kind)
+    folder = OWN_DIR / kind / label
     files = sorted(folder.glob("*.npy")) if folder.exists() else []
     if not files:
         return False
-    files[-1].unlink()
+    last = recording_id(files[-1].stem)
+    for f in files:
+        if recording_id(f.stem) == last:
+            f.unlink()
+    for v in (OWN_DIR / "videos" / kind / label).glob(f"{last}.*"):
+        v.unlink()
     return True
 
 
@@ -146,7 +162,7 @@ def load_dataset(kind: str, use_own: bool = True, use_public: bool = True) -> Da
                     raws.append(resample(arr, store_len(kind))[None])
                     n = 1
                 labels += [label_dir.name] * n
-                groups += [f"own/{label_dir.name}/{f.stem}"] * n
+                groups += [f"own/{label_dir.name}/{recording_id(f.stem)}"] * n
                 sources += ["own"] * n
 
     if not raws:
@@ -159,13 +175,17 @@ def load_dataset(kind: str, use_own: bool = True, use_public: bool = True) -> Da
 def group_split(ds: Dataset, test_frac: float = 0.2, seed: int = 42):
     """Stratified split by recording group: per label, ~test_frac of its groups go to test.
 
+    The split of each label depends only on that label's recordings, so adding a sign keeps
+    the other signs' test sets the same.
+
     Labels with a single group are split by sample instead (and a warning is
     returned) because otherwise they could not be evaluated at all.
     """
-    rng = np.random.default_rng(seed)
     test_mask = np.zeros(len(ds), dtype=bool)
     warnings = []
     for lab in np.unique(ds.labels):
+        # one random stream per label: recording a new sign doesn't reshuffle the split of the others
+        rng = np.random.default_rng([seed, zlib.crc32(str(lab).encode())])
         idx = np.where(ds.labels == lab)[0]
         uniq = np.unique(ds.groups[idx])
         if len(uniq) >= 2:
@@ -177,3 +197,11 @@ def group_split(ds: Dataset, test_frac: float = 0.2, seed: int = 42):
             k = max(1, int(round(len(idx) * test_frac)))
             test_mask[rng.choice(idx, size=k, replace=False)] = True
     return np.where(~test_mask)[0], np.where(test_mask)[0], warnings
+
+
+def oversample_own(ds: Dataset, times: int) -> Dataset:
+    """Repeat the user's own recordings so each counts `times` times (training set only, never test)."""
+    own = np.where(ds.sources == "own")[0]
+    if times <= 1 or len(own) == 0:
+        return ds
+    return ds.subset(np.concatenate([np.arange(len(ds))] + [own] * (times - 1)))

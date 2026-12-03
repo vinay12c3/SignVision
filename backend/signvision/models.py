@@ -68,3 +68,31 @@ def load_checkpoint(path: Path):
     model.load_state_dict(ckpt["state_dict"])
     model.eval()
     return model, ckpt["labels"], ckpt.get("meta", {})
+
+
+def warm_start(model: nn.Module, path: Path, labels: list[str]) -> list[str]:
+    """Start from the weights of the model saved at `path`, if it has the same shape.
+
+    Signs the saved model already knows keep what it learned; new signs start fresh. This keeps a
+    retrain from forgetting signs that already worked. Returns the labels that were carried over
+    (empty if nothing could be reused).
+    """
+    try:
+        ckpt = torch.load(path, map_location="cpu", weights_only=False)
+    except Exception:
+        return []
+    same = lambda hp: {k: v for k, v in hp.items() if k != "num_classes"}  # noqa: E731
+    if ckpt.get("arch") != type(model).__name__ or same(ckpt.get("hparams", {})) != same(model.hparams):
+        return []
+    old, new = ckpt["state_dict"], model.state_dict()
+    old_row = {label: i for i, label in enumerate(ckpt["labels"])}
+    head = list(new)[-2:]                    # weight and bias of the output layer (one row per sign)
+    for key in new:
+        if key in head:
+            for j, label in enumerate(labels):
+                if label in old_row:
+                    new[key][j] = old[key][old_row[label]]
+        elif key in old and old[key].shape == new[key].shape:
+            new[key] = old[key]
+    model.load_state_dict(new)
+    return [label for label in labels if label in old_row]

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Circle, Dumbbell, ListChecks, Plus, Undo2 } from "lucide-react";
+import { CheckCircle2, Circle, Dumbbell, ListChecks, Plus, Undo2, Upload, XCircle } from "lucide-react";
 import { CameraStage } from "../components/CameraStage";
 import { Badge, Button, Notice, PageHeader, Panel, Segmented, useToast } from "../components/ui";
-import { api, kindOf, wsUrl, type Hand, type RecMode, type TrainJob, type Vocabulary } from "../lib/api";
+import { api, kindOf, pct, wsUrl, type Hand, type RecMode, type TrainCheck, type TrainJob, type Vocabulary } from "../lib/api";
 import { useCamera, useFrameSocket } from "../lib/camera";
 
 type RecordMessage =
@@ -39,6 +39,12 @@ export default function Record() {
   const [count, setCount] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const [job, setJob] = useState<TrainJob | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [check, setCheck] = useState<TrainCheck | null>(null);
+  const [checking, setChecking] = useState(false);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const checkRun = useRef(0);
+  const lastJobState = useRef<string | undefined>(undefined);
   const cam = useCamera();
   const toast = useToast();
   const logRef = useRef<HTMLPreElement | null>(null);
@@ -64,6 +70,9 @@ export default function Record() {
   useEffect(() => {
     setLabel(null);
     setPhase("idle");
+    setCheck(null);
+    checkRun.current += 1;                     // a check still running for the other model is ignored
+    setChecking(false);
   }, [mode]);
 
   const onMessage = useCallback(
@@ -120,6 +129,51 @@ export default function Record() {
       toast.show((e as Error).message, "error");
     }
   };
+
+  // Videos of the selected sign become training samples (the server also adds varied copies of each).
+  const uploadVideos = async (files: FileList | null) => {
+    if (!label || !files?.length || uploading) return;
+    const forMode = mode;
+    setUploading(true);
+    try {
+      const r = await api.uploadRecordings(kind, label, [...files], signer);
+      setVocab((v) => (v ? { ...v, [forMode]: { ...v[forMode], recorded: r.recorded } } : v));
+      const ok = r.results.filter((x) => !x.error);
+      const bad = r.results.filter((x) => x.error);
+      const parts = [];
+      if (ok.length) parts.push(`Added ${ok.length} video${ok.length > 1 ? "s" : ""} as training data`);
+      if (bad.length) parts.push(`${bad.length} skipped: ${bad[0].file}: ${bad[0].error}`);
+      toast.show(parts.join(". "), bad.length ? "error" : "ok");
+      if (forMode === "sentences" && ok[0]?.label) {
+        setLabel(ok[0].label);                 // a new sentence now has its own label
+        loadVocab();
+      }
+    } catch (e) {
+      toast.show((e as Error).message, "error");
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const runCheck = useCallback(async () => {
+    const id = ++checkRun.current;
+    setChecking(true);
+    try {
+      const r = await api.checkTraining(kind);
+      if (id === checkRun.current) setCheck(r);
+    } catch (e) {
+      if (id === checkRun.current) toast.show((e as Error).message, "error");
+    } finally {
+      if (id === checkRun.current) setChecking(false);
+    }
+  }, [kind, toast]);
+
+  // When a training run finishes, show straight away how the new model reads the uploaded videos.
+  useEffect(() => {
+    if (lastJobState.current === "running" && job?.state === "done") runCheck();
+    lastJobState.current = job?.state;
+  }, [job?.state, runCheck]);
 
   const addCustom = () => {
     const name = custom.trim();
@@ -198,7 +252,7 @@ export default function Record() {
     <div>
       <PageHeader
         title="Record and train"
-        description="Record examples of each sign with the camera, then retrain the model. Only hand-point coordinates are stored, never video."
+        description="Record examples of each sign with the camera, or upload videos of it, then retrain the model. Camera recordings store only hand points; uploaded videos are kept so you can see how the trained model reads them."
         actions={
           <Segmented<RecMode>
             label="What to record"
@@ -233,6 +287,17 @@ export default function Record() {
                 <Circle size={12} className="fill-current" aria-hidden />
                 {label ? `Record “${display(label)}”` : "Select a sign to record"}
               </Button>
+              <Button onClick={() => fileRef.current?.click()} disabled={!label || uploading}>
+                <Upload size={15} aria-hidden /> {uploading ? "Reading videos…" : "Upload videos"}
+              </Button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="video/*"
+                multiple
+                className="hidden"
+                onChange={(e) => uploadVideos(e.target.files)}
+              />
               <Button onClick={undo} disabled={!label || !recorded[label]}>
                 <Undo2 size={15} aria-hidden /> Delete last
               </Button>
@@ -320,6 +385,59 @@ export default function Record() {
             </Button>
             {!readyToTrain && <p className="mt-2 text-[12px] text-fg-3">Record at least two different signs first.</p>}
             {job?.state === "failed" && <p className="mt-2 text-[12px] text-danger">Training stopped with an error. See the log below.</p>}
+            <Button className="mt-2 w-full" onClick={runCheck} disabled={checking || job?.state === "running"}>
+              <CheckCircle2 size={15} aria-hidden /> {checking ? "Checking…" : "Check the model on my uploaded videos"}
+            </Button>
+            {(check || checking) && (
+              <div className="mt-4">
+                <div className="mb-2 flex items-baseline justify-between gap-2">
+                  <h3 className="text-[13px] font-semibold">Results on your uploaded videos</h3>
+                  {check?.test_accuracy != null && (
+                    <span className="text-[12px] text-fg-3">Test accuracy {pct(check.test_accuracy)}</span>
+                  )}
+                </div>
+                {checking ? (
+                  <p className="text-[12px] text-fg-3">Running the model on your videos…</p>
+                ) : !check?.videos.length ? (
+                  <p className="text-[12px] text-fg-3">No uploaded videos for this model yet. Upload videos of a sign, train, and the results show here.</p>
+                ) : (
+                  <>
+                    <p className="mb-2 text-[12px] text-fg-2">
+                      {check.videos.filter((v) => v.correct).length} of {check.videos.length} read correctly
+                    </p>
+                    <ul className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                      {check.videos.map((v) => (
+                        <li key={`${v.label}/${v.file}`} className="rounded-lg bg-subtle p-2.5 text-[13px]">
+                          <div className="flex items-center gap-2">
+                            {v.correct ? (
+                              <CheckCircle2 size={15} className="shrink-0 text-success" aria-label="Read correctly" />
+                            ) : (
+                              <XCircle size={15} className="shrink-0 text-danger" aria-label="Read wrongly" />
+                            )}
+                            <span className="truncate font-medium">{v.expected}</span>
+                          </div>
+                          {v.error ? (
+                            <p className="mt-1 text-[12px] text-danger">{v.error}</p>
+                          ) : (
+                            <ol className="mt-1.5 space-y-0.5 text-[12px]">
+                              {v.top.map((g, i) => (
+                                <li key={g.label} className="flex justify-between gap-2">
+                                  <span className={`truncate ${i === 0 ? "font-medium" : "text-fg-2"}`}>{i + 1}. {g.display}</span>
+                                  <span className="tabular-nums">{pct(g.confidence)}</span>
+                                </li>
+                              ))}
+                            </ol>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-2 text-[11px] text-fg-3">
+                      These videos were used for training, so this shows the model learned them. Try the sign live on the Translate page too.
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
             {job?.log && job.state !== "idle" && (
               <pre
                 ref={logRef}

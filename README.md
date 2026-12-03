@@ -43,7 +43,7 @@ Use **Chrome or Edge**, and allow camera access when the browser asks.
 | **Invite Person B (rooms)** | On Conversation, press **Invite Person B**. The laptop creates a room and a free, temporary internet link (Cloudflare Quick Tunnel, no account) with a QR code. Person B opens it on their own phone from anywhere: Person A's signed sentences appear there and are read aloud, and Person B replies by speaking or typing. The link only opens that chat; the rest of the app stays private. It ends when SignVision is closed. |
 | **Sign guide** | Video of every sentence and word sign (from the datasets) and photos of every letter, so users can learn them. |
 | **Photo or video** | Upload a photo (read as one letter) or a video (read as a sentence, words or letters). Shows the best match and the top 3 guesses with percentages, or "Not a sign the model knows" when the video is most likely a sign that isn't in the training data. |
-| **Record and train** | Record your own examples of any sign and train the models with one click. |
+| **Record and train** | Record your own examples of any sign with the camera, or upload videos of it, and train the models with one click. After training it shows how the new model reads each uploaded video (top 3 with percentages). |
 | **History** | Saved translations: copy, speak or delete. |
 | **About** | How the system works, model accuracy, comparison tables and all result figures. |
 
@@ -74,11 +74,21 @@ and gives you original data for the paper.
 3. Repeat. Aim for **5+ recordings per letter** and **15+ per word**, spread across all four team members.
    Also record **"No sign (idle)"** in Words mode (hands resting or moving naturally): it stops the app from typing
    random words when nobody is signing.
-4. Press **Train letters model** / **Train words model**. Training takes 1–3 minutes; the new model is used
-   immediately and its results appear on the About page. New words (e.g. *doctor*, *water*) are added to the
-   words model as soon as they have recordings.
+   Or pick a sign and press **Upload videos** to add video files of it (MP4/WEBM, one sign per video). Each video
+   counts as one recording; the app also trains on four slightly changed copies of it (speed, zoom, position,
+   light). Upload **5+ videos per sign**, ideally of different people: with only one or two, the model learns
+   those videos but not the sign in general.
+4. Press **Start training**. Training takes a few minutes. It starts from the current model, so signs that already
+   work keep working, and your own recordings count three times as much as public samples. The new model is used
+   immediately. When it finishes, the page lists every uploaded video with the model's top 3 guesses, so you can
+   see whether your sign was learned. Then try it live on **Translate**.
 
-Only hand-landmark coordinates are saved (`backend/data/own/`), never video.
+Camera recordings save only hand-landmark coordinates (`backend/data/own/<kind>/`). Uploaded videos are also kept
+(`backend/data/own/videos/`) so the app can show how the trained model reads them. Neither goes to git.
+
+Because training starts from the current model, the test accuracy it reports can be a little optimistic (the old
+model may have seen some of the test clips). For the paper, train from scratch:
+`python -m scripts.train_dynamic --kind sentence --fresh` (or `train_static --fresh`, `train_dynamic --fresh`).
 
 ### Adding more public data
 

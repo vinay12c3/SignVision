@@ -16,10 +16,10 @@ import time
 import numpy as np
 
 from signvision import config as C
-from signvision.data import group_split, load_dataset
+from signvision.data import group_split, load_dataset, oversample_own
 from signvision.features import (DYNAMIC_DIM, SENTENCE_DIM, augment, dynamic_features, random_time_warp, resample,
                                  make_noise_clips, sentence_features)
-from signvision.models import SequenceClassifier, save_checkpoint
+from signvision.models import SequenceClassifier, save_checkpoint, warm_start
 from signvision.trainer import (counts_by_source, fit, latency_ms, log, predict, run_baselines,
                                 scores, write_reports)
 
@@ -53,6 +53,9 @@ def main():
     ap.add_argument("--labels", nargs="*", help="train only these classes (labels as stored, e.g. s_help_me)")
     ap.add_argument("--dropout", type=float, default=0.3)
     ap.add_argument("--no-noise", action="store_true", help="sentences: do not add the 'not a sign' class")
+    ap.add_argument("--fresh", action="store_true",
+                    help="train from scratch (default: start from the current model, so known signs are kept)")
+    ap.add_argument("--warm-lr", type=float, default=1e-3, help="learning rate when starting from the current model")
     args = ap.parse_args()
 
     kind, seq = args.kind, C.seq_len(args.kind)
@@ -83,6 +86,10 @@ def main():
     t_idx, v_idx, _ = group_split(train_full, 0.15, args.seed + 1)
     train, val = train_full.subset(t_idx), train_full.subset(v_idx)
     log(f"split: train {len(train)}  validation {len(val)}  test {len(test)}")
+    n_own = int((train.sources == "own").sum())
+    train = oversample_own(train, C.OWN_RECORDING_WEIGHT)
+    if n_own:
+        log(f"your own recordings: {n_own} in training, each counted {C.OWN_RECORDING_WEIGHT} times")
 
     lab2id = {l: i for i, l in enumerate(labels)}
     enc = lambda d: np.array([lab2id[l] for l in d.labels], dtype=np.int64)  # noqa: E731
@@ -101,9 +108,13 @@ def main():
     for cell in cells:
         log(f"---- training {cell.upper()} ----")
         model = SequenceClassifier(feat_dim, len(labels), cell=cell, hidden=args.hidden, dropout=args.dropout)
+        kept = [] if args.fresh else warm_start(model, C.MODEL_PATHS[kind], labels)
+        if kept:
+            log(f"starting from the current {cell.upper()} model: {len(kept)} of {len(labels)} {what} already known")
         t0 = time.time()
         hist, best_val = fit(model, make_batch, len(train), x_va, y_va, epochs=args.epochs,
-                             batch_size=args.batch, lr=args.lr, patience=args.patience, seed=args.seed)
+                             batch_size=args.batch, lr=args.warm_lr if kept else args.lr,
+                             patience=args.patience, seed=args.seed)
         probs_te = predict(model, x_te)
         y_pred = probs_te.argmax(1)
         res = scores(y_te, y_pred)
@@ -111,7 +122,7 @@ def main():
         res["top3_accuracy"] = float(np.mean([y in t for y, t in zip(y_te, top3)])) if len(y_te) else 0.0
         res["train_seconds"] = round(time.time() - t0, 1)
         log(f"{cell.upper()} TEST accuracy {res['accuracy']:.4f}  top-3 {res['top3_accuracy']:.4f}  macro-F1 {res['f1']:.4f}")
-        results[cell] = dict(model=model, hist=hist, val=best_val, pred=y_pred, scores=res)
+        results[cell] = dict(model=model, hist=hist, val=best_val, pred=y_pred, scores=res, warm=bool(kept))
 
     best_cell = max(results, key=lambda c: (results[c]["val"], results[c]["scores"]["accuracy"]))
     best = results[best_cell]
@@ -128,7 +139,8 @@ def main():
     lat = latency_ms(best["model"], sample, runs=100)
     meta = {"trained_at": time.strftime("%Y-%m-%d %H:%M"), "test_accuracy": best["scores"]["accuracy"], "test_top3_accuracy": best["scores"]["top3_accuracy"],
             "cell": best_cell, "n_train": len(train), "n_val": len(val), "n_test": len(test),
-            "best_val_accuracy": best["val"], "model_latency_ms": lat, "seq_len": seq}
+            "best_val_accuracy": best["val"], "model_latency_ms": lat, "seq_len": seq,
+            "warm_start": best["warm"], "own_recording_weight": C.OWN_RECORDING_WEIGHT}
     if kind == "sentence":
         from signvision.data import sentence_texts
         texts = sentence_texts()

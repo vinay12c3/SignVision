@@ -56,6 +56,11 @@ def store_len(kind: str) -> int:
     return SENT_STORE_LEN if kind == "sentence" else STORE_LEN
 
 
+# ---------------------------------------------------------------- training
+# Each recording made on the Record page counts this many times in training: they come from the camera
+# and room the app is really used in, and there are few of them next to the public datasets.
+OWN_RECORDING_WEIGHT = 3
+
 # ---------------------------------------------------------------- live tuning
 LETTER_MIN_CONFIDENCE = 0.70   # below this a letter is shown but not typed
 LETTER_HOLD_SECONDS = 0.8      # how long a letter must be held to be typed
@@ -69,14 +74,16 @@ WORD_FULL_WINDOW = 0.95        # only judge once the window holds this much of W
                                # (plus one frame gap, so a slow camera's full window also counts)
 # Sentences: the signer raises the hands, signs the whole sentence, then lowers them.
 SENTENCE_END_PAUSE = 0.9       # hands out of view this long ends the sentence (short tracking gaps don't)
-SENTENCE_MIN_SECONDS = 1.0     # shorter movements are ignored
+SENTENCE_MIN_SECONDS = 0.6     # shorter movements are ignored (some real sentences take under a second)
 SENTENCE_MAX_SECONDS = 12.0
 # Strict on purpose: the model can only pick from the sentences it knows, so a sign it was never trained on
 # (e.g. "well done") still gets a best guess. Unsure guesses become "Did you mean ...?" buttons and are not spoken.
-SENTENCE_MIN_CONFIDENCE = 0.75  # a sentence is only typed when the model is this sure...
+SENTENCE_MIN_CONFIDENCE = 0.65  # a sentence is only typed when the model is this sure...
 SENTENCE_MIN_MARGIN = 0.35      # ...and clearly ahead of the next best sentence
 SENTENCE_UNSURE_CONFIDENCE = 0.25  # between this and the minimum: "Did you mean ...?" buttons
-SENTENCE_MIN_TRAVEL = 0.12      # wrists must travel at least this far (fraction of frame) to count as signing
+SENTENCE_MIN_TRAVEL = 0.03      # wrists must travel at least this far (fraction of frame) to count as signing.
+                                # Kept tiny: some sentences barely move the wrists (the hand shape carries them),
+                                # and the model's "not a sign" class rejects fidgets better than a travel rule
 SENTENCE_STILL_SECONDS = 1.5   # ...or the hands stay still this long (signer keeps them in view); shorter holds
                                # inside a sign must not end the sentence early
 SENTENCE_REST_TAIL = 0.5      # seconds of resting frames kept after a sentence (to notice the next movement)

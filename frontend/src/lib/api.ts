@@ -119,6 +119,14 @@ export const api = {
       `/api/recordings/${kind}/${encodeURIComponent(label)}/last`,
       { method: "DELETE" },
     ),
+  uploadRecordings: (kind: Kind, label: string, files: File[], who: string) => {
+    const body = new FormData();
+    files.forEach((f) => body.append("files", f));
+    body.append("label", label);
+    body.append("who", who);
+    return request<UploadRecordingsResult>(`/api/recordings/${kind}/upload`, { method: "POST", body });
+  },
+  checkTraining: (kind: Kind) => request<TrainCheck>(`/api/train/${kind}/check`),
   startTraining: (kind: Kind) => request<TrainJob>(`/api/train/${kind}`, { method: "POST" }),
   training: (kind: Kind) => request<TrainJob>(`/api/train/${kind}`),
   compose: (tokens: SignToken[]) =>
@@ -157,6 +165,18 @@ export const api = {
     body.append("mode", mode);
     return request<VideoResult>("/api/predict/video", { method: "POST", body });
   },
+};
+
+export type UploadRecordingsResult = {
+  results: { file: string; label?: string; samples?: number; error?: string }[];
+  recorded: Record<string, number>;
+};
+
+/** How the current model reads each video uploaded for training (newest first). */
+export type TrainCheck = {
+  videos: { label: string; expected: string; file: string; top: Guess[]; correct: boolean; confident: boolean; error?: string | null }[];
+  test_accuracy?: number;
+  trained_at?: string;
 };
 
 export type VideoResult = {

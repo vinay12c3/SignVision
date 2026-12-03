@@ -25,6 +25,7 @@ from signvision import config as C
 from signvision import speech
 from signvision.conversation import PHRASES, compose
 from signvision import data as D
+from signvision import uploads
 from signvision.engine import LiveSession, Translator, predict_image, predict_video
 from signvision.hands import HandTracker, enhance
 
@@ -287,6 +288,51 @@ def recording_delete_last(kind: str, label: str):
     if kind not in C.KINDS:
         raise HTTPException(404)
     return {"deleted": D.delete_last_recording(kind, label), "recorded": D.recording_counts(kind)}
+
+
+@app.post("/api/recordings/{kind}/upload")
+async def recording_upload(kind: str, files: list[UploadFile] = File(...), label: str = Form(...),
+                           who: str = Form("")):
+    """Videos of one sign -> training samples (each video plus a few varied copies of it)."""
+    if kind not in C.KINDS:
+        raise HTTPException(404)
+    if not label.strip():
+        raise HTTPException(400, "Choose the sign these videos show first.")
+    results = []
+    for f in files:
+        fd, path = tempfile.mkstemp(suffix=Path(f.filename or "clip.mp4").suffix or ".mp4")
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(await f.read())
+            results.append(await run_in_threadpool(uploads.add_video, kind, label, path, f.filename or "video", who))
+        finally:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+    return {"results": results, "recorded": D.recording_counts(kind)}
+
+
+MODE_OF_KIND = {"static": "letters", "dynamic": "words", "sentence": "sentences"}
+
+
+@app.get("/api/train/{kind}/check")
+def train_check(kind: str):
+    """How the current model reads the videos uploaded for training (newest first)."""
+    if kind not in C.KINDS:
+        raise HTTPException(404)
+    translator.refresh()
+    texts = D.sentence_texts() if kind == "sentence" else {}
+    videos = []
+    for label, path in uploads.uploaded_videos(kind):
+        r = predict_video(translator, str(path), MODE_OF_KIND[kind])
+        top = r.get("clip_top") or []
+        videos.append({"label": label, "expected": texts.get(label, C.display_label(label)), "file": path.name,
+                       "top": top, "correct": bool(top) and top[0]["label"] == label,
+                       "confident": bool(r.get("confident")), "error": r.get("error")})
+    meta = {"static": translator.static_meta, "dynamic": translator.dynamic_meta,
+            "sentence": translator.sentence_meta}[kind]
+    return {"videos": videos, "test_accuracy": meta.get("test_accuracy"), "trained_at": meta.get("trained_at")}
 
 
 @app.post("/api/train/{kind}")
